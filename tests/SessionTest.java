@@ -26,6 +26,9 @@ public class SessionTest {
         c.variant="KR02 AB";
         check(!c.blockers().isEmpty());
         for (boolean restore : new boolean[]{true,false}) {
+            check(Session.read("PREPARING","",restore,false,false).state==PREPARING);
+            check(!Session.read("PREPARING","",restore,true,true).calibrationAllowed());
+            check(Session.read("PREPARING",TransferReport.start(restore)[0],restore,true,true).state==RECOVERY_REQUIRED);
             StringBuilder b = new StringBuilder();
             int i=0;
             for (String h: TransferReport.start(restore)) {

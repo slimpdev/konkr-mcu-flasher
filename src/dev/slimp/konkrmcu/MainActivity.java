@@ -142,8 +142,8 @@ public final class MainActivity extends Screen {
             String message="Session status unknown. "+Backend.WARNING;
             if(live!=null) {
                 bar.setProgress(live.count);
-                message=target()+" вЂў "+live.state.name().toLowerCase(java.util.Locale.ENGLISH).replace('_',' ')+"\n"
-                    +live.count+" / 1010 blocks acknowledged  вЂў  "+(live.count*100/1010)+"%\n";
+                message=target()+" \u2022 "+live.state.name().toLowerCase(java.util.Locale.ENGLISH).replace('_',' ')+"\n"
+                    +live.count+" / 1010 blocks acknowledged  \u2022  "+(live.count*100/1010)+"%\n";
                 if(live.calibrationAllowed()) message+="Check the controller before completing this session.";
                 else if(live.state==TRANSFER_CONFIRMED) message+="Transfer confirmed without Flash readback. UART released. Verify restart and test the controller. Keep power connected.";
                 else if(live.state==PREPARING) message+="Waiting for the validated screen-off sequence. Keep power connected.";
@@ -201,7 +201,7 @@ public final class MainActivity extends Screen {
     void work(Callable<String> task) {
         if(busy) return;
         busy=true;
-        progress.setText("Checking local dataвЂ¦");
+        progress.setText("Checking local data...");
         render();
         Backend.IO.execute(()->{
             String result;

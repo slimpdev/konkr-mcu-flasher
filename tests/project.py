@@ -21,6 +21,8 @@ for name in tracked:
     text = p.read_text(encoding="utf-8")
     if "\0" in text or re.search(r"-----BEGIN [\w ]*PRIVATE KEY-----|github_pat_[\w]+|gh[pousr]_\w{20,}", text):
         raise ValueError("Binary data or possible credential in " + name)
+    if name.startswith("src/") and re.search(r"[\u0400-\u04ff\ufffd]", text):
+        raise ValueError("Check UI language and UTF-8 encoding in " + name)
     if p.suffix.lower() in {".apk", ".bin", ".log", ".jks", ".zip", ".keystore", ".p12", ".pem", ".key", ".elf"}:
         raise ValueError("Private or built file in index: " + name)
     if p.suffix == ".md":

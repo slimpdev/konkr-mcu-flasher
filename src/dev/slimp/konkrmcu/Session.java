@@ -46,7 +46,9 @@ public final class Session {
         TransferReport report = TransferReport.parse(partial ? log.substring(0,log.lastIndexOf('\n')+1) : log,stock);
         State s = State.RECOVERY_REQUIRED;
         if (!report.invalid) {
-            if (status.equals("FINISHED 0 FREE") && report.complete) {
+            if (status.equals("PREPARING") && log.isEmpty()) {
+                s = State.PREPARING;
+            } else if (status.equals("FINISHED 0 FREE") && report.complete) {
                 s = restarted && controller ? State.CONTROLLER_CHECK_REQUIRED : State.TRANSFER_CONFIRMED;
             } else if (running) {
                 if (report.lines >= 6) s=State.WRITING;

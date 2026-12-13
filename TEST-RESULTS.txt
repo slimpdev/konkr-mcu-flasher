@@ -4,7 +4,7 @@ PASS Original preview and updated core on private reference files, 13 checks eac
 PASS SHA-256 of both 58,568-byte images, original unchanged, exactly two bytes changed.
 PASS Previous 0.13.0 transfer transcript, 1010 ordered TX/ACK pairs, quit and startup.
 PASS 92 original Alpha 6 and 82 stock rollback Python tests in an isolated Linux container.
-PASS 114 session assertions for both directions, including rejected transcripts and replayed state.
+PASS 120 session assertions for both directions, including rejected transcripts and replayed state.
 PASS Raw and ZIP import, corrupt images, size and expansion limits.
 PASS ARM64 emulation of both original and both rebuilt executables with private images.
      Rebuilt Alpha 6 ELF matches the original byte for byte. Stock was rebuilt with Zig Clang.
@@ -18,6 +18,10 @@ PASS Local APK compiled with SDK 35. Test signature v2/v3 and APK content allowl
 PASS 18 UI evidence checks for diagnostic states, incomplete or disconnected input,
      session restrictions, trigger endpoints, release and a nonzero RT sweep sample.
 PASS Mock screen observer with separate full sleep, doze and timeout outcomes.
+
+PASS API 35 x86_64 emulator on Russian Android (ru-rRU), English UI in portrait and
+     landscape, unsupported device diagnostics, locked actions, sleep/wake, disabled
+     confirmation without a controller and cold restart. GitHub Actions run 49144103235.
 
 Reference Elite, Android 16, diagnostics only
 PASS APK xsu identity, SELinux context, private directory, journal, empty-input ARM64 rejection.
