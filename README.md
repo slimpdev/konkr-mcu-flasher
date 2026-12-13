@@ -42,6 +42,8 @@ The controller test shows raw stick position, trigger travel and RT peak. Start 
 
 ## RX diagnostics
 
+**Hardware trial suspended.** GameWindow crashed twice during a supervised exclusive wake trial. Android restarted it and controller input recovered. Both probe launchers are now disabled. See the [physical findings](docs/Ownership.md) before considering any future rehearsal.
+
 The separate **KONKR RX Diagnostics** test APK reviews local evidence and runs the controller test. It carries no firmware engines and cannot launch a hardware operation. See the [Flash layout investigation](docs/Flash-layout.md) and [ownership and recovery plan](docs/Ownership.md). The existing physical write gates remain in force.
 
 ## Support Development

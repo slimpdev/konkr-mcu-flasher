@@ -2,6 +2,7 @@
 
 ## v0.1.0-alpha · unreleased
 
+- Retired both physical wake probe launchers after GameWindow failures on the reference Elite. Reject conflicting recovery reports.
 - Separate RX diagnostics APK, controller retest, bounded ownership probe, TX counter checks and private package layout analysis.
 - Verified file-based xsu bridge, one-use authorization and worker identity checks for both targets.
 - Isolated ARM64 receiver with hardware launch disabled, PTY tests and emulated syscall checks.

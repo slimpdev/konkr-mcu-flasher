@@ -27,7 +27,12 @@ Reference Elite, Android 16, diagnostics only
 PASS Both random 58,568-byte staging probes and helper hash checks through the APK.
 PASS ARM64 receiver under emulation, no UART writes, timeout and invalid log rejection.
 OBSERVED Six OFF / Dozing samples with no ttyHS1 owner visible. GameWindow reacquired
-         the port after wake. No physical exclusive claim or bootloader rehearsal.
+         the port after wake in the passive trial.
+FAIL One subsequent exclusive wake trial on 67c00fb. The lock and release worked,
+     driver TX stayed unchanged, but GameWindow crashed twice. Supervisor exit 19.
+     A new process reacquired the port. Both probe launchers have been retired.
+PASS Controller retest after automatic recovery, 1,376 samples and quiet RT sweep.
+     Bootloader rehearsal remains blocked.
 PASS APK xsu identity, SELinux context, private directory, journal, empty-input ARM64 rejection.
 PASS Stock v8 raw and local ZIP fixture, rejection of a different image, exact comparison
      of both exported images with private references. Official v8 ZIP still needed.

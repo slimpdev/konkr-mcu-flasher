@@ -41,6 +41,8 @@ Status checks compare PID birth time, and authorization requires a fresh one-use
 
 ## Proposed supervised rehearsal and recovery
 
+**Suspended.** The later [exclusive wake test](Ownership.md) disrupted GameWindow. Do not proceed with the sequence below until the ownership conflict has been resolved and independently reviewed.
+
 1. Obtain vendor recovery instructions for this exact board, ensure an independent control path, keep verified backups and stable external power. Agree on a stop condition and obtain separate owner approval before any bootloader entry.
 2. First demonstrate that ownership remains unambiguous through wake. Check existing descriptors before and after the exclusive claim, including privileged reopen races. Abort on any competing owner or uncertain configuration. The current build has no launch route and an unconditional receive interlock.
 3. Only in a later reviewed diagnostic build, use the isolated [receiver](../native/receive.c) with a fresh private ticket and a regular-file log. It opens read-only, rejects unsafe terminal settings, checks TIOCEXCL, limits capture to 35 seconds and 64 KiB, records hex input and handles split markers. The detached wrapper persists state. The UI understands pending, observed and inconclusive results. Device integration remains untested.

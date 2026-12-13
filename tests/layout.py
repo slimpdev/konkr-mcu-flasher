@@ -33,3 +33,17 @@ for bad in ("UNCHANGED","OWNER_SAMPLES 4","GAMEWINDOW_RETURNED","HOLD_RELEASED",
     except ValueError:pass
     else: raise AssertionError(bad)
 print("PASS ownership report requires release, owner samples and recovery evidence")
+
+for event in ("GAMEWINDOW_UNCONFIRMED","GAMEWINDOW_RESTARTED","COMPETING_OR_LOST_OWNER","INCONCLUSIVE"):
+    try: report(sample+"\n"+event,"c"*64)
+    except ValueError: pass
+    else: raise AssertionError("Conflicting recovery status accepted")
+
+import subprocess
+root=Path(__file__).resolve().parents[1]
+blocked=subprocess.run([sys.executable,root/"tools/hold_probe.py","--approved-single-hold"],
+                       capture_output=True,text=True,cwd=root)
+assert blocked.returncode!=0 and "Hardware trial disabled" in blocked.stderr
+commands=[line for line in (root/"tools/hold.sh").read_text().splitlines() if line and not line.startswith("#")]
+assert len(commands)==2 and commands[0].startswith('echo "Hardware trial disabled') and commands[1]=="exit 20"
+print("PASS conflicting recovery rejected, host and device wake probes retired")

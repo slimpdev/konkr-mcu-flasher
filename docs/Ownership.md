@@ -15,16 +15,28 @@ Both sender predicates check AyaDevicesUtilKt.u() or flags v/w, corresponding to
 
 **Separate vendor diagnostic scenario.** Only with vendor support and separate consent, observe a sanctioned maintenance session. Establish a baseline of owner descriptors, reader state and controller input. Compare reader cancellation with actual FD closure and check return on a normal dismissal. Do not initiate an update for this test. Never inject SUCCESS. Abort if a non-writing maintenance path is unavailable.
 
-## Ownership-only trial
+## Physical ownership trial — failed, retired
 
-The dedicated diagnostics APK has a different package ID and contains only the hold and receive helpers, fonts, UI and controller test. It has no root command API or hardware launch button. The host instrument is a separate supervised tool. Neither the APK nor CI can start a physical test automatically.
+**Do not wake the reference Elite while holding the UART exclusively.** The one supervised test on revision 67c00fb caused a disruption to GameWindow. Both launchers have been retired. The former command-line option cannot start another trial. The native binaries remain available for synthetic tests. The diagnostics APK cannot launch them.
 
-1. Obtain explicit consent for one attempt. Require the exact reference build, USB or AC power, at least 60% charge, no active transfer and GameWindow as the sole baseline owner. Never press a controller shortcut.
-2. Let Android turn off the display normally. Require OFF with Dozing or Asleep and two empty owner samples by path or character device. This is only an observation gate for the hold probe. Keep the write worker unchanged.
-3. [The supervisor](../tools/hold.sh) runs the hold-only ELF once. It uses O_RDONLY, O_NOCTTY, O_NONBLOCK and O_CLOEXEC. Check TCGETS and reject unsafe echo, translation or software flow control. Do not set termios, toggle modem lines, consume UART data or send a command. Query and claim TIOCEXCL, verify the claim and sample descriptors before wake. Opening a device can itself affect driver state.
-4. Wake normally and sample competing owners. Abort on an extra FD, a missing owner or uncertain inspection. The normal hold expires after six seconds on CLOCK_BOOTTIME. Verify TIOCNXCL, close and check that the original GameWindow process owns the port again. A prior FD survives exclusivity. A privileged process can be exempt. The inspected GameWindow process had zero effective capabilities. No privileged second open is part of the one-shot test.
-5. The observer uses lsof independently of the helper. Sampling can miss transient opens. TIOCGICOUNT provides an additional TX check where supported. Unsupported counters stay unknown. Neither a counter nor a self-report proves electrical silence. Use an external passive trace for that claim.
-6. Review the saved report in KONKR RX Diagnostics, then perform a fresh full controller test. An attached input device alone is insufficient. Verify both sticks, quiet right-stick sweep, full triggers, D-pad and all required buttons before acknowledging.
+The test used Android 16 build 01.00_20260409_private_user, USB power and a full battery. GameWindow closed its descriptor on screen-off. Two pre-open samples found no visible owner. The hold-only process opened ttyHS1 once with O_RDONLY, O_NOCTTY, O_NONBLOCK and O_CLOEXEC. No terminal settings were changed. TCGETS returned the following flags in hexadecimal.
+
+| Input | Output | Control | Local |
+|---|---|---|---|
+| 00000000 | 00000004 | 00001CB2 | 00000A30 |
+
+Echo and software flow control were off. The process verified TIOCEXCL and later verified its release. Two post-wake samples showed only the diagnostic descriptor. The driver TX counter was unchanged and the helper issued no UART writes or reads. No independent electrical capture was made. Samples do not exclude brief competing descriptors.
+
+| Event | Observed outcome |
+|---|---|
+| First wake | GameWindow logged a failed open. Its original process then terminated with SIGABRT and a Scudo invalid chunk state. This sequence alone cannot establish the cause of the native failure. |
+| First restart | The serial open failed again. LauncherApp failed with IOException from the SerialPort constructor. |
+| Release and recovery | The supervisor returned GAMEWINDOW_UNCONFIRMED, exit 19. A new process subsequently held ttyHS1. The original process did not survive. No successful ownership report was issued. |
+| Controller retest | Android re-enumerated the controller. 1,376 motion samples covered both sticks from -1 to +1, both triggers from 0 to 1 and back, the D-pad and all required buttons including stick clicks. Start and Select were also observed. Peak RT was 0 during the separate right-stick sweep. |
+
+The serial log gave a negative descriptor without an errno. Do not report a measured EBUSY or assume a privileged reopen is impossible. No second open was attempted by the operator. There was no vendor control broadcast, forced service stop, bootloader entry, calibration reset or firmware write.
+
+A new design must demonstrate a supported, cooperative way to keep the vendor reader suspended across wake and to restore it without a crash. A new PID, delayed reopen or successful manual controller test cannot turn this trial into a pass. Until this is resolved, do not perform an on-device receiver rehearsal.
 
 ## Future receive-only rehearsal
 
