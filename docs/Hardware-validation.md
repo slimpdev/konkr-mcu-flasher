@@ -13,7 +13,7 @@ One Pocket FIT Elite running Android 16, build 01.00_20260409_private_user, was 
 | Vendor root | The installed app obtained UID 0, GID 0 and u:r:xsud:s0 through /product/bin/xsu | The ordinary app process remains sandboxed |
 | Staging | Root-owned mode 0700 directory and diagnostic journal verified | No transfer staged |
 | ARM64 | The Alpha 6 helper rejected empty input before UART open | No hardware transport exercised |
-| UART | /dev/ttyHS1 character device present with root read/write permissions. An existing owner was visible | Busy. Exclusive access and port settings untested |
+| UART | /dev/ttyHS1 character device present with root read/write permissions. The owner PID matched com.ayaneo.gamewindow | Busy. Exclusive access and port settings untested |
 | Power | USB connected and 64% at one check | Failure handling and settings restoration tested with mocks |
 | Stock v8 | Raw image and a local ZIP fixture accepted through the Android picker. A different archive with a 58,592-byte B image was rejected | No authenticated official v8 archive available |
 | Backup | Private original retained across app restart and update. Both 58,568-byte exports matched their private references byte for byte | No MCU readback |
@@ -31,7 +31,7 @@ Confirmation started disabled, became available after the required inputs and wa
 
 Start **Screen-off dry run** only with an idle controller and no other updater. Follow the prompt, leave the controls released and wake Android after at least ten seconds. Unlock normally and reopen the app if needed. The observer records power states in a private ticket. It never loads an image, opens the UART, changes system settings or starts the update worker.
 
-The first observer survived termination of the app and the UI recovered its ticket. Android reported Dozing. The original Asleep-only observer timed out. The revised observer reports Dozing separately after six consecutive screen-off samples and wake. The actual worker still requires Asleep. A screen rehearsal cannot establish bootloader readiness or prove that a transfer will survive process death.
+The first observer survived termination of the app and the UI recovered its ticket. Android reported Dozing. The original Asleep-only observer timed out. The revised observer reports Dozing separately after six consecutive screen-off samples and wake. A later physical run reached WAIT_SLEEP, WAIT_WAKE and DOZE_OBSERVED across app termination. The two Android power settings were unchanged. The result was persisted while the keyguard covered the app. The actual worker still requires Asleep. A screen rehearsal cannot establish bootloader readiness or prove that a transfer will survive process death.
 
 ## Remaining gates
 

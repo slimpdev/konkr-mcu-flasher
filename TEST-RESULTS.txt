@@ -28,7 +28,8 @@ PASS APK xsu identity, SELinux context, private directory, journal, empty-input 
 PASS Stock v8 raw and local ZIP fixture, rejection of a different image, exact comparison
      of both exported images with private references. Official v8 ZIP still needed.
 PASS Physical controller test, full travel, release, quiet right-stick sweep, reset and export.
-PARTIAL Screen observer survived app termination. The device reported Dozing.
+PARTIAL Screen observer survived app termination. Dozing and wake recorded.
+        Full sleep remains unverified.
 BLOCKED UART busy, physical B vs AB unresolved, vendor recovery unverified.
 UNTESTED Bootloader, on-device transfer, post-write reminder through a physical reboot,
          stock restore and MCU Flash readback. No public APK release.

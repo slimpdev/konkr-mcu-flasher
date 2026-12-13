@@ -79,7 +79,7 @@ public final class MainActivity extends Screen {
         stretch(summary);
         summary.setGravity(Gravity.END);
         progress=text(session,b==null?"Check compatibility or import your original stock v8 file.":b.getString("message","No operation in progress."),15,TEXT);
-        if(b==null && !backend.dryResult().isEmpty() && !backend.active())
+        if((b==null || b.getBoolean("observing")) && !backend.dryResult().isEmpty() && !backend.active())
             progress.setText(dryMessage(backend.dryResult()));
         details=action(session,"View check results",false,v->results());
         bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
@@ -109,6 +109,7 @@ public final class MainActivity extends Screen {
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        out.putBoolean("observing",backend.dryActive() || busy && !dryState.isEmpty());
         if(!backend.active() && !busy) out.putString("message",progress.getText().toString());
     }
 
@@ -167,10 +168,11 @@ public final class MainActivity extends Screen {
                 if(backend.dryActive() && backend.dryExpired()) { backend.expireDry(); dryState="INCOMPLETE"; }
                 runOnUiThread(()->{
                     busy=false;
-                    if(!foreground || isDestroyed()) return;
+                    // The observer can finish while the keyguard covers this Activity.
+                    if(isDestroyed()) return;
                     progress.setText(dryMessage(dryState));
                     render();
-                    if(backend.dryActive()) timer.postDelayed(monitor,1800);
+                    if(foreground && backend.dryActive()) timer.postDelayed(monitor,1800);
                 });
             });
             return;
