@@ -13,7 +13,10 @@ import static dev.slimp.konkrmcu.Session.State.*;
 
 public final class MainActivity extends Screen {
     static final int IMPORT=1, EXPORT=2, REVIEW=3, LOG=4, BACKUP=5;
-    TextView device,compat,firmware,progress;
+    TextView root,compat,firmware,progress,summary;
+    Button details,dry;
+    String dryState="";
+    boolean showResults;
     Button install,restore,alpha,backup,select,authorize,check,test;
     ProgressBar bar;
     Session live;
@@ -23,34 +26,60 @@ public final class MainActivity extends Screen {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
-        text(page,"KONKR MCU Flasher",26,WHITE);
-        text(page,"COMMUNITY EDITION     /     v0.1.0-alpha     /     TEST BUILD",12,ACCENT);
-        LinearLayout row=box();
-        if(getResources().getConfiguration().screenWidthDp>=680) row.setOrientation(LinearLayout.HORIZONTAL);
-        page.addView(row);
+        // Keep a hands-on diagnostic session visible while the app is in front.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        LinearLayout header=row(page);
+        header.setPadding(dp(6),dp(6),dp(6),dp(10));
+        ImageView mark=new ImageView(this);
+        mark.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
+        header.addView(mark,dp(46),dp(46));
+        LinearLayout brand=box();
+        header.addView(brand);
+        stretch(brand);
+        brand.setPadding(dp(12),0,0,0);
+        text(brand,"KONKR MCU Flasher",26,WHITE);
+        text(brand,"Community Edition   ·   v0.1.0-alpha"+(wide?"":"   ·   Test build"),13,TEXT);
+        if(wide) badge(header,"Test build");
+        LinearLayout row=columns();
         LinearLayout left=card(row), right=card(row);
         text(left,"Device",20,WHITE);
-        device=text(left,"",15,TEXT);
-        check=action(left,"Check compatibility",true,v->work(()->{
-            backend.check();
-            return "Compatibility check complete.";
-        }));
-        compat=text(left,"",14,AMBER);
+        divider(left);
+        field(left,"Model",Build.MODEL);
+        field(left,"SoC",Build.VERSION.SDK_INT>=31?Build.SOC_MODEL:"Unknown");
+        field(left,"MCU","Unverified");
+        field(left,"Android build",Build.DISPLAY);
+        root=field(left,"Root","Not checked");
+        compat=field(left,"Compatibility","Not checked");
+        check=action(left,"Check compatibility",false,v->{
+            showResults=true;
+            work(()->{
+                backend.check();
+                return "Checks complete. Review outstanding items before proceeding.";
+            });
+        });
         text(right,"Community firmware v8.1",20,WHITE);
-        text(right,"Alpha 6   /   SPI stability fix",15,ACCENT);
-        text(right,"Limits the MCU’s SPI busy wait to address false RT inputs. No input filter. Tested on one Pocket FIT Elite.",14,TEXT);
-        firmware=text(right,"",14,WHITE);
+        divider(right);
+        LinearLayout version=row(right);
+        badge(version,"Alpha 6");
+        text(version,"   SPI stability fix",15,WHITE).setTypeface(MEDIUM);
+        text(right,"Limits the SPI busy wait to address false RT inputs. Tested on one Pocket FIT Elite.",16,TEXT);
+        firmware=text(right,"",13,TEXT);
         select=action(right,"Import original firmware",true,v->document(IMPORT,null));
         install=action(right,"Install community firmware",false,v->prepare(false));
         restore=action(right,"Restore original firmware",false,v->prepare(true));
-        text(right,"Both operations are locked until every compatibility check passes. A failed write can disable the controller.",14,AMBER);
+        text(right,"Installation and restore are locked until KR02 B and the mobile procedure are verified.",13,AMBER);
         LinearLayout session=card(page);
-        if(backend.active()) {
+        if(backend.active() || backend.dryActive()) {
             page.removeView(session);
-            page.addView(session,2);
+            page.addView(session,1);
         }
-        text(session,"Session",19,WHITE);
-        progress=text(session,b==null?"No operation in progress.":b.getString("message","No operation in progress."),15,TEXT);
+        LinearLayout line=row(session);
+        text(line,"Session",20,WHITE);
+        summary=text(line,"",13,ACCENT);
+        stretch(summary);
+        summary.setGravity(Gravity.END);
+        progress=text(session,b==null?"Check compatibility or import your original stock v8 file.":b.getString("message","No operation in progress."),15,TEXT);
+        details=action(session,"View check results",false,v->results());
         bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         bar.setMax(1010);
         session.addView(bar);
@@ -64,6 +93,8 @@ public final class MainActivity extends Screen {
         text(input,"Controller",19,WHITE);
         test=action(input,"Test controller",false,v->controller());
         action(input,"Controller calibration",false,v->calibration(false));
+        dry=action(input,"Screen-off dry run",false,v->rehearse());
+        action(input,"Recovery guide",false,v->recovery());
         action(input,"About",false,v->about());
         text(files,"Local files",19,WHITE);
         alpha=action(files,"Export verified Alpha 6",false,v->document(EXPORT,"dfu_update_b_kr02_v81_alpha6.bin"));
@@ -83,21 +114,25 @@ public final class MainActivity extends Screen {
     void render() {
         boolean active=backend.active(), verified=backend.verified();
         boolean ok=!busy && !active && verified && backend.checks.blockers().isEmpty();
-        device.setText("Model    "+Build.MODEL+"\nSoC    "+(Build.VERSION.SDK_INT>=31?Build.SOC_MODEL:"Unknown")
-            +"\nMCU    Unknown • physical ID required\nAndroid    "+Build.DISPLAY
-            +"\nRoot    "+(backend.checks.root?"xsu verified":"Unconfirmed")
-            +"\nCompatibility    "+(ok?"Ready":"Blocked"));
-        compat.setText(backend.detail);
-        if(active) compat.setText("An existing session must be resolved first.");
-        firmware.setText(verified?"Stock v8 saved • both SHA-256 checks passed":
-            "Select the original KR02 B stock v8 file or vendor ZIP. Exports require successful verification.");
-        enable(check,!active && !busy);
-        enable(select,!active && !busy);
+        boolean rehearsing=backend.dryActive();
+        if(rehearsing) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        ok=ok && !rehearsing;
+        root.setText(backend.checks.root?"Verified via xsu":backend.diagnostics.root.label);
+        compat.setText(ok?"Ready":active?"Session open":backend.diagnostics.checked?"Blocked":"Not checked");
+        compat.setTextColor(ok?GREEN:backend.diagnostics.checked?AMBER:TEXT);
+        summary.setText(active?"In progress":rehearsing?"Dry run":busy?"Checking…":backend.diagnostics.checked?"Checks complete":"Idle");
+        details.setVisibility(backend.diagnostics.checked && !active?View.VISIBLE:View.GONE);
+        firmware.setText(verified?"Stock v8 saved  ·  Both SHA-256 checks passed":"Stock v8 required  ·  Select a binary or vendor ZIP");
+        firmware.setTextColor(verified?GREEN:TEXT);
+        enable(dry,!active && !rehearsing && !busy);
+        enable(check,!active && !busy && !rehearsing);
+        enable(select,!active && !busy && !rehearsing);
         enable(alpha,verified && !active && !busy);
         enable(backup,verified && !active && !busy);
         enable(install,ok);
         enable(restore,ok);
-        enable(test,!active || live!=null && live.calibrationAllowed());
+        enable(test,!rehearsing && !busy && (!active || live!=null && live.calibrationAllowed()));
         bar.setVisibility(active?View.VISIBLE:View.GONE);
         authorize.setVisibility(active && live!=null && live.state==WAITING_FOR_WRITE_AUTHORIZATION?View.VISIBLE:View.GONE);
         enable(authorize,!busy);
@@ -105,8 +140,8 @@ public final class MainActivity extends Screen {
             String message="Session status unknown. "+Backend.WARNING;
             if(live!=null) {
                 bar.setProgress(live.count);
-                message=target()+" • "+live.state.name().replace('_',' ')+"\n"
-                    +live.count+" / 1010 blocks acknowledged  •  "+(live.count*100/1010)+"%\n";
+                message=target()+" вЂў "+live.state.name().toLowerCase(java.util.Locale.ENGLISH).replace('_',' ')+"\n"
+                    +live.count+" / 1010 blocks acknowledged  вЂў  "+(live.count*100/1010)+"%\n";
                 if(live.calibrationAllowed()) message+="Check the controller before completing this session.";
                 else if(live.state==TRANSFER_CONFIRMED) message+="Transfer confirmed without Flash readback. UART released. Verify restart and test the controller. Keep power connected.";
                 else if(live.state==PREPARING) message+="Waiting for the validated screen-off sequence. Keep power connected.";
@@ -122,6 +157,22 @@ public final class MainActivity extends Screen {
     void refresh() {
         timer.removeCallbacks(monitor);
         if(!foreground || busy) return;
+        if(backend.dryActive() && !backend.active()) {
+            busy=true;
+            Backend.IO.execute(()->{
+                try { dryState=backend.rehearsal(false); }
+                catch(Exception e) { dryState="UNKNOWN"; }
+                if(backend.dryActive() && backend.dryExpired()) { backend.expireDry(); dryState="INCOMPLETE"; }
+                runOnUiThread(()->{
+                    busy=false;
+                    if(!foreground || isDestroyed()) return;
+                    progress.setText(dryMessage(dryState));
+                    render();
+                    if(backend.dryActive()) timer.postDelayed(monitor,1800);
+                });
+            });
+            return;
+        }
         if(!backend.active()) {
             if(live!=null) progress.setText("Controller check complete. Original power settings restored.");
             live=null;
@@ -148,14 +199,16 @@ public final class MainActivity extends Screen {
     void work(Callable<String> task) {
         if(busy) return;
         busy=true;
-        progress.setText("Checking local data…");
+        progress.setText("Checking local dataвЂ¦");
         render();
         Backend.IO.execute(()->{
             String result;
+            boolean failed=false;
             try { result=task.call(); }
-            catch(Exception e) { result=backend.active()?Backend.WARNING:
+            catch(Exception e) { failed=true; result=backend.active()?Backend.WARNING:
                 "Operation failed. Check file access and use the exact KR02 B stock v8 image. No automatic retry."; }
             String message=result;
+            boolean error=failed;
             runOnUiThread(()->{
                 busy=false;
                 if(isDestroyed()) return;
@@ -165,14 +218,19 @@ public final class MainActivity extends Screen {
                     return;
                 }
                 refresh();
-                if(!backend.active() && foreground) Toast.makeText(this,message,Toast.LENGTH_LONG).show();
+                if(!foreground) return;
+                if(error) info("Operation failed",message);
+                else if(showResults) results();
+                else if(!backend.active() && !backend.dryActive()) info("Local operation",message);
+                showResults=false;
             });
         });
     }
 
     void confirm(String title,String message,String yes,Runnable apply) {
-        new AlertDialog.Builder(this).setTitle(title).setMessage(message).setNegativeButton("Decline",null)
-            .setPositiveButton(yes,(dialog,which)->apply.run()).show();
+        LinearLayout body=box();
+        text(body,message,16,AMBER);
+        popup(title,body,yes,apply,"Decline");
     }
     void prepare(boolean stock) {
         String name=stock?"original stock v8":"community Alpha 6";
@@ -182,8 +240,8 @@ public final class MainActivity extends Screen {
 
     void controller() { startActivity(new Intent(this,ControllerActivity.class)); }
     void calibration(boolean required) {
-        if(backend.active() && (live==null || !live.calibrationAllowed()) || Backend.pad()==null) {
-            info("Controller calibration","Wait for a confirmed restart and a responsive controller. "+Backend.WARNING);
+        if(backend.dryActive() || backend.active() && (live==null || !live.calibrationAllowed()) || Backend.pad()==null) {
+            info("Controller calibration","Wait for a confirmed restart and a responsive controller. Never reset calibration during an update or when the bootloader state is uncertain.");
             return;
         }
         if(!required) {
@@ -192,14 +250,66 @@ public final class MainActivity extends Screen {
             return;
         }
         LinearLayout body=box();
-        body.setPadding(dp(24),dp(10),dp(24),dp(12));
-        text(body,"Test both sticks, buttons and LT / RT. If a stick or trigger fails or has the wrong range, hold these buttons together to reset calibration.",16,WHITE);
-        TextView combo=text(body,"LB  +  RB  +  ←  +  B",22,ACCENT);
-        combo.setGravity(Gravity.CENTER);
-        combo.setBackground(shape(SECONDARY,12));
-        text(body,"Use D-pad Left for the arrow. Retest full travel and release. A working controller needs no reset.",15,TEXT);
-        new AlertDialog.Builder(this).setTitle("Controller calibration").setView(body)
-            .setPositiveButton("Test controller",(d,w)->controller()).setNegativeButton("Later",null).show();
+        text(body,"Test both sticks, buttons and LT / RT. Only if the range is wrong or a control fails, hold all four buttons together.",16,WHITE);
+        LinearLayout keys=row(body);
+        keys.setPadding(0,dp(12),0,dp(12));
+        for(String name:new String[]{"LB","RB","D-pad Left","B"}) {
+            TextView key=text(keys,name,15,ACCENT);
+            key.setGravity(Gravity.CENTER);
+            key.setTypeface(MEDIUM);
+            key.setBackground(outline(SECONDARY,0xff496560,9));
+            key.setMinHeight(dp(44));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,name.startsWith("D")?2:1);
+            lp.setMargins(dp(3),0,dp(3),0);
+            key.setLayoutParams(lp);
+        }
+        text(body,"Check full travel and release again. Skip the reset if everything works.",15,TEXT);
+        popup("Controller calibration",body,"Test controller",this::controller,"Later");
+    }
+
+    void results() {
+        LinearLayout body=box();
+        for(Diagnostics.Item item:backend.diagnostics.rows) {
+            LinearLayout r=row(body);
+            TextView name=text(r,item.name,15,WHITE);
+            stretch(name);
+            int color=item.status==Diagnostics.Status.PASS?GREEN:item.status==Diagnostics.Status.FAIL?RED:
+                item.status==Diagnostics.Status.ACTION?AMBER:TEXT;
+            text(r,item.status.mark+"  "+item.status.label,13,color).setTypeface(MEDIUM);
+            if(!item.note.isEmpty()) text(body,item.note,13,TEXT);
+            divider(body);
+        }
+        popup("Compatibility checks",body,"Close",null,null);
+    }
+
+    void recovery() {
+        LinearLayout body=box();
+        text(body,Backend.WARNING,16,AMBER);
+        text(body,"If an operation is interrupted, reopen the same session and save its journal. Contact the maintainer and AYANEO before changing anything.",16,WHITE);
+        text(body,"Stock restore requires a working controller and a known state. Vendor recovery is not guaranteed.",15,TEXT);
+        popup("Recovery guide",body,"Close",null,null);
+    }
+
+    String dryMessage(String state) {
+        switch(state) {
+            case "WAIT_SLEEP": return "Dry run only. Let the screen sleep for at least 8 seconds, then wake it normally. Do not use any controller shortcut.";
+            case "WAIT_WAKE": return "Sleep observed. Waiting for normal wake.";
+            case "OBSERVED": return "Sleep and wake observed by the detached worker. No UART access. Bootloader entry remains untested.";
+            case "INCOMPLETE": return "Dry run incomplete. No bootloader or firmware action was requested.";
+            default: return "Waiting for dry-run status. Do not enter the bootloader.";
+        }
+    }
+
+    void rehearse() {
+        if(!backend.checks.root || !backend.checks.helper || !backend.checks.idle) {
+            info("Screen-off dry run","Check compatibility first. The rehearsal requires verified APK root, helper access and no open session.");
+            return;
+        }
+        confirm("Start a screen-off dry run?","Keep external power connected with at least 60% charge. This checks only whether a detached observer survives sleep and wake. Do not hold any controller button or enter the bootloader.",
+            "Start dry run",()->work(()->{
+                try { return dryMessage(backend.rehearsal(true)); }
+                catch(Exception e) { return "Dry run unavailable. Check root access, power and previous sessions."; }
+            }));
     }
 
     void document(int request,String name) {
@@ -236,9 +346,18 @@ public final class MainActivity extends Screen {
             try {
                 String s=backend.log();
                 String excerpt=s.length()>2400?"Latest entries\n"+s.substring(s.length()-2400):s;
-                runOnUiThread(()->{ if(foreground) new AlertDialog.Builder(this).setTitle("Local diagnostics")
-                    .setMessage(excerpt).setPositiveButton("Export",(d,w)->document(LOG,"konkr-diagnostics.txt"))
-                    .setNegativeButton("Close",null).show(); });
+                runOnUiThread(()->{
+                    if(!foreground) return;
+                    LinearLayout body=box();
+                    text(body,excerpt,12,WHITE).setTextIsSelectable(true);
+                    if(backend.verified()) {
+                        text(body,"Stock v8 SHA-256",13,TEXT);
+                        text(body,FirmwarePatch.STOCK_SHA,12,WHITE).setTextIsSelectable(true);
+                        text(body,"Alpha 6 SHA-256",13,TEXT);
+                        text(body,FirmwarePatch.PATCH_SHA,12,WHITE).setTextIsSelectable(true);
+                    }
+                    popup("Local diagnostics",body,"Export",()->document(LOG,"konkr-diagnostics.txt"),"Close");
+                });
             } catch(Exception e) { runOnUiThread(()->{ if(foreground) info("Log unavailable",Backend.WARNING); }); }
         });
     }
@@ -256,11 +375,21 @@ public final class MainActivity extends Screen {
         link.setCompoundDrawablesWithIntrinsicBounds(getResources().getIdentifier("heart","drawable",getPackageName()),0,0,0);
     }
     void about() {
-        ScrollView scroll=new ScrollView(this);
         LinearLayout layout=box();
-        scroll.addView(layout);
-        text(card(layout),"KONKR MCU Flasher v0.1.0-alpha\nUnofficial community test build for Pocket FIT Elite. All features are free. No ads or telemetry. Firmware stays local. Physical writes are blocked pending validation.",16,WHITE);
+        text(layout,"KONKR MCU Flasher",20,WHITE);
+        text(layout,"v0.1.0-alpha  ·  Test build",15,ACCENT);
+        text(layout,"Community firmware v8.1 Alpha 6",15,WHITE);
+        text(layout,"Independent controller diagnostics and local firmware preparation for Pocket FIT Elite. All features are free. No ads or telemetry.",16,TEXT);
+        text(layout,"Physical writes are locked pending validation.",13,AMBER);
+        String repo="https://github.com/slimpdev/konkr-mcu-flasher";
+        action(layout,"MIT License",false,v->open(repo+"/blob/main/LICENSE"));
+        action(layout,"GitHub",false,v->open(repo));
+        action(layout,"GitHub Issues",false,v->open(repo+"/issues"));
         support(layout);
-        new AlertDialog.Builder(this).setTitle("About").setView(scroll).setPositiveButton("Close",null).show();
+        popup("About",layout,"Close",null,null);
+    }
+    void open(String url) {
+        try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)); }
+        catch(ActivityNotFoundException e) { info("Browser unavailable","Install a browser to open this page."); }
     }
 }

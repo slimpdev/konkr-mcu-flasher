@@ -51,7 +51,7 @@ def native(folder):
 
 def audit(apk, folder):
     allowed = {"AndroidManifest.xml", "classes.dex", "resources.arsc", "res/drawable/icon.xml", "res/drawable/heart.xml",
-               "assets/alpha6", "assets/stock", "assets/session.sh",
+               "assets/alpha6", "assets/stock", "assets/session.sh", "assets/rehearsal.sh", "assets/OFL.txt", "assets/RobotoMono-Regular.ttf",
                "META-INF/MANIFEST.MF", "META-INF/TEST.SF", "META-INF/TEST.RSA"}
     with zipfile.ZipFile(apk) as z:
         if set(z.namelist()) - allowed or len(z.namelist()) != len(set(z.namelist())):
@@ -70,11 +70,12 @@ def build(folder):
     for p in (tests, classes, dex):
         p.mkdir()
     javac = ["javac", "-encoding", "UTF-8", "--release", "8", "-Xlint:-options"]
-    run(*javac, "-d", tests, *(SRC/(x+".java") for x in ("FirmwarePatch", "TransferReport", "Session", "StockImport")),
+    run(*javac, "-d", tests, *(SRC/(x+".java") for x in ("FirmwarePatch", "TransferReport", "Session", "StockImport", "Diagnostics", "PadTest")),
         *Path("tests").glob("*.java"))
     run("java", "-cp", tests, "OfflineTest", *sys.argv[1:])
     run("java", "-cp", tests, "SessionTest")
     run('java', '-cp', tests, 'ImportTest', *sys.argv[1:])
+    run("java", "-cp", tests, "dev.slimp.konkrmcu.UiTest")
     native(folder)
     if os.environ.get("MCU_NATIVE_ONLY"):
         return
@@ -86,11 +87,14 @@ def build(folder):
         "-o", raw, folder/"res.zip")
     with zipfile.ZipFile(raw, "a", compression=zipfile.ZIP_DEFLATED) as z:
         z.write(dex/"classes.dex", "classes.dex")
-        z.writestr("assets/session.sh", Path("assets/session.sh").read_text(encoding="utf8"))
+        for path in ("assets/OFL.txt","assets/RobotoMono-Regular.ttf"):
+            z.write(path,path)
+        for script in ("assets/session.sh", "assets/rehearsal.sh"):
+            z.writestr(script, Path(script).read_text(encoding="utf8"))
         for name in ("alpha6", "stock"):
             z.write(folder/name, "assets/"+name)
     run(tool("zipalign"), "-f", "-p", "4", raw, aligned)
-    key = OUT/"test.jks"
+    key = Path(os.environ.get("MCU_TEST_KEY", OUT/"test.jks"))
     if not key.exists():
         run("keytool", "-genkeypair", "-keystore", key, "-storepass", "android", "-keypass",
             "android", "-alias", "test", "-keyalg", "RSA", "-keysize", "2048",

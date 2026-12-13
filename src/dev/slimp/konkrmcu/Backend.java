@@ -9,6 +9,8 @@ import android.view.InputDevice;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.regex.*;
+import static dev.slimp.konkrmcu.Diagnostics.Status.*;
 import java.util.concurrent.*;
 
 final class Backend {
@@ -19,7 +21,8 @@ final class Backend {
     private static final String XSU="/product/bin/xsu";
     private static final String BUILD="01.00_20260409_private_user";
     static final String WARNING="Keep power connected. Do not press Power, retry, reboot or reset the controller.";
-    String detail="Compatibility has not been checked.";
+    Diagnostics diagnostics=new Diagnostics();
+    String lastMessage="";
     Session.Checks checks=new Session.Checks();
 
     Backend(Context context) {
@@ -59,12 +62,14 @@ final class Backend {
         try { image(false); return true; } catch(Exception e) { return false; }
     }
 
-    static boolean platform() {
+    static boolean device() {
         return Build.VERSION.SDK_INT>=31 && "PocketFITElite".equals(Build.DEVICE)
             && "Pocket FIT Elite".equals(Build.MODEL) && "SM8750P".equals(Build.SOC_MODEL)
-            && BUILD.equals(Build.DISPLAY) && Build.SUPPORTED_ABIS.length>0
+            && Build.SUPPORTED_ABIS.length>0
             && "arm64-v8a".equals(Build.SUPPORTED_ABIS[0]);
     }
+
+    static boolean platform() { return device() && BUILD.equals(Build.DISPLAY); }
 
     static InputDevice pad() {
         for(int id:InputDevice.getDeviceIds()) {
@@ -94,12 +99,30 @@ final class Backend {
     private static String id() { return UUID.randomUUID().toString().replace("-",""); }
     private static String encode(byte[] bytes) { return Base64.encodeToString(bytes,Base64.NO_WRAP); }
     private byte[] asset(String name) throws IOException { return read(app.getAssets().open(name),131072); }
+    // This vendor xsu joins arguments into a shell command, drops stdin and may
+    // return 0 after a command error. Only read fixed scripts from the installed APK.
+    private String observe(String verb,String key) throws Exception {
+        if(!platform() || !key.matches("[0-9a-f]{32}")) throw new IOException();
+        String path=app.getApplicationInfo().sourceDir;
+        if(!path.matches("/data/app/[A-Za-z0-9_~+=./-]+/base\\.apk") || path.contains("..")) throw new IOException();
+        String args;
+        if(verb.equals("probe")) args="session.sh probe "+key+" alpha6 "+path+" "+FirmwarePatch.sha256(asset("alpha6"));
+        else if(verb.equals("start") || verb.equals("status")) args="rehearsal.sh "+verb+" "+key;
+        else throw new IOException();
+        String[] parts=args.split(" ",2);
+        String cmd="unzip -p "+path+" assets/"+parts[0]+" | /system/bin/sh -s -- "+parts[1]+"; echo PROBE_EXIT=$?";
+        String out=exec(null,XSU,"/system/bin/sh","-c","'"+cmd+"'").replace("\r","").trim();
+        if(!out.endsWith("\nPROBE_EXIT=0")) throw new IOException();
+        return out.substring(0,out.lastIndexOf('\n'));
+    }
+
     private String command(String verb,String key,boolean restore) throws Exception {
         if(!platform() || !key.matches("[0-9a-f]{32}")) throw new IOException();
         String target=restore ? "stock" : "alpha6";
         byte[] worker=asset("session.sh");
         String script=new String(worker,StandardCharsets.UTF_8);
-        if(verb.equals("prepare") || verb.equals("probe")) {
+        if(verb.equals("probe")) return observe(verb,key);
+        if(verb.equals("prepare")) {
             byte[] helper=asset(target);
             script=script.replace("@HELPER@",encode(helper)).replace("@ELF_SHA@",FirmwarePatch.sha256(helper));
         }
@@ -110,33 +133,95 @@ final class Backend {
 
     Session.Checks check() {
         Session.Checks c=new Session.Checks();
-        c.image=verified();
-        c.platform=platform();
+        Diagnostics d=new Diagnostics();
+        String board="";
+        try { board=exec(null,"/system/bin/getprop","ro.board.platform").trim(); }
+        catch(Exception ignored) {}
+        c.platform=platform() && board.equals("sun");
+        d.add("Device compatibility",Diagnostics.observed(!device() || !board.isEmpty(),device() && board.equals("sun")),
+            !device()?"Unsupported platform. Requires Pocket FIT Elite, SM8750P and arm64.":board.equals("sun")?"":"Board sun is not confirmed.");
+        d.add("Android build",Diagnostics.observed(!Build.DISPLAY.isEmpty(),BUILD.equals(Build.DISPLAY)),
+            BUILD.equals(Build.DISPLAY)?"":"Required build "+BUILD);
         Intent b=app.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-        if(b!=null) {
+        boolean plugKnown=b!=null && b.hasExtra(BatteryManager.EXTRA_PLUGGED);
+        if(plugKnown) {
             int plug=b.getIntExtra(BatteryManager.EXTRA_PLUGGED,0);
             c.powered=plug==BatteryManager.BATTERY_PLUGGED_AC || plug==BatteryManager.BATTERY_PLUGGED_USB;
             if(b.getIntExtra(BatteryManager.EXTRA_SCALE,-1)==100)
                 c.battery=b.getIntExtra(BatteryManager.EXTRA_LEVEL,-1);
         }
-        c.input=pad()!=null && ticket.getBoolean("padChecked",false);
-        if(c.platform) try {
-            c.platform="sun".equals(exec(null,"/system/bin/getprop","ro.board.platform").trim());
-            if(c.platform && exec(null,XSU,"id").startsWith("uid=0(root)")
-                && exec(null,XSU,"id","-Z").trim().equals("u:r:xsud:s0")) {
-                c.root=true;
-                List<String> flags=Arrays.asList(command("probe",id(),false).split("\n"));
-                c.uart=flags.contains("UART");
-                c.free=flags.contains("FREE");
-                c.helper=flags.contains("HELPER");
-                c.idle=!active() && flags.contains("IDLE");
-            }
-        } catch(Exception ignored) { /* Unconfirmed checks remain false. */ }
-        // Never infer hardware identity, recovery readiness or mobile validation from a cache.
-        detail=!c.platform?"Unsupported platform. Requires Pocket FIT Elite, SM8750P, sun, arm64 and Android "+BUILD+". Root and UART checks skipped.":"Battery "+(c.battery<0?"unknown":c.battery+"%")+(c.powered?" • external power":" • no USB/AC confirmed")
-            +"\n"+String.join("\n",c.blockers());
+        c.input=pad()!=null && ticket.getBoolean("rangeChecked",false);
+        c.image=verified();
+        List<String> flags=Collections.emptyList();
+        if(c.platform) {
+            d.identity="The app could not confirm vendor xsu access.";
+            try {
+                String id=exec(null,XSU,"id").trim();
+                Matcher m=Pattern.compile("^uid=([0-9]+)(?:\\([^)]*\\))? gid=([0-9]+)").matcher(id);
+                if(m.find()) {
+                    d.identity="UID "+m.group(1)+" · GID "+m.group(2);
+                    String context=exec(null,XSU,"id","-Z").trim();
+                    boolean expected=context.equals("u:r:xsud:s0");
+                    d.identity+=expected?" · "+context:" · Unexpected SELinux context";
+                    c.root=expected && id.startsWith("uid=0(root)") && m.group(2).equals("0");
+                    if(c.root) flags=Arrays.asList(command("probe",id(),false).split("\n"));
+                }
+            } catch(Exception ignored) { /* Do not expose shell output or infer skipped results. */ }
+        }
+        d.root=Diagnostics.observed(c.platform,c.root);
+        d.add("Root access",d.root,c.platform?d.identity:"Skipped on an unverified platform.");
+        boolean probed=flags.contains("DIRECTORY");
+        c.uart=flags.contains("UART");
+        c.free=flags.contains("FREE");
+        c.helper=probed && flags.contains("JOURNAL") && flags.contains("HELPER");
+        c.idle=!active() && flags.contains("IDLE");
+        d.add("Working directory",Diagnostics.observed(c.root,probed),c.root && !probed?"Private staging could not be verified.":"");
+        d.add("Diagnostic log",Diagnostics.observed(probed,flags.contains("JOURNAL")),"");
+        d.add("ARM64 helper",Diagnostics.observed(probed,c.helper),probed?"Empty input must be rejected before UART access.":"");
+        d.add("UART access",Diagnostics.observed(c.uart || flags.contains("UART_MISSING"),c.uart && c.free),
+            c.free?"No owner detected. Port left unopened.":c.uart?"Busy or exclusive access unconfirmed.":"");
+        d.add("Previous session",Diagnostics.observed(active() || probed,c.idle),"");
+        d.add("MCU identification",UNKNOWN,"Physical KR02 B and AB cannot yet be distinguished.");
+        d.add("Vendor recovery",UNKNOWN,"Requires validation on the target.");
+        d.add("Original firmware",Diagnostics.action(true,c.image),c.image?"Stock v8 and Alpha 6 hashes verified.":"Import verified KR02 B stock v8.");
+        d.add("External power",Diagnostics.action(plugKnown,c.powered),c.powered?"":"Connect USB or AC power.");
+        d.add("Battery",Diagnostics.action(c.battery>=0 && c.battery<=100,c.battery>=60),
+            (c.battery>=0?c.battery+"% · ":"")+"60% minimum");
+        d.add("Controller",Diagnostics.action(true,c.input),c.input?"Manual test confirmed.":pad()==null?"No matching controller connected.":"Complete the controller test.");
+        d.add("Screen-off procedure",UNKNOWN,"A lifecycle rehearsal cannot validate bootloader entry.");
+        d.checked=true;
         checks=c;
+        diagnostics=d;
         return c;
+    }
+
+    boolean dryActive() { return ticket.contains("dry"); }
+    String dryResult() { return ticket.getString("dryResult",""); }
+    String rehearsal(boolean start) throws Exception {
+        if(active() || !platform()) throw new IOException();
+        String key=ticket.getString("dry","");
+        if(start) {
+            if(dryActive()) throw new IOException();
+            Session.Checks c=check();
+            if(!c.root || !c.helper || !c.idle || !c.powered || c.battery<60 || c.battery>100)
+                throw new IOException();
+            key=id();
+            if(!ticket.edit().putString("dry",key).putLong("dryStarted",System.currentTimeMillis())
+                .remove("dryResult").commit()) throw new IOException();
+        }
+        if(!key.matches("[0-9a-f]{32}")) throw new IOException();
+        String result=observe(start?"start":"status",key);
+        if(!result.matches("STARTING|WAIT_SLEEP|WAIT_WAKE|OBSERVED|INCOMPLETE")) throw new IOException();
+        if(result.equals("OBSERVED") || result.equals("INCOMPLETE"))
+            ticket.edit().remove("dry").putString("dryResult",result).commit();
+        return result;
+    }
+    boolean dryExpired() {
+        long elapsed=System.currentTimeMillis()-ticket.getLong("dryStarted",0);
+        return elapsed>150000 || elapsed<0;
+    }
+    void expireDry() {
+        if(dryActive() && dryExpired()) ticket.edit().remove("dry").putString("dryResult","INCOMPLETE").commit();
     }
 
     boolean active() { return ticket.contains("id"); }
@@ -144,10 +229,10 @@ final class Backend {
     int boot() { return Settings.Global.getInt(app.getContentResolver(),Settings.Global.BOOT_COUNT,-1); }
 
     void prepare(boolean restore) throws Exception {
-        if(active() || !check().blockers().isEmpty() || boot()<0) throw new IOException();
+        if(active() || dryActive() || !check().blockers().isEmpty() || boot()<0) throw new IOException();
         String key=id();
         if(!ticket.edit().putString("id",key).putBoolean("restore",restore).putInt("boot",boot())
-            .putBoolean("padChecked",false).commit()) throw new IOException();
+            .putBoolean("rangeChecked",false).commit()) throw new IOException();
         if(!command("prepare",key,restore).trim().equals("STARTED")) throw new IOException();
     }
 
@@ -163,7 +248,7 @@ final class Backend {
     }
 
     String log() throws Exception {
-        if(!active() && !ticket.contains("last")) return detail;
+        if(!active() && !ticket.contains("last")) return diagnostics.report()+"Screen rehearsal "+(dryActive()?"Pending":dryResult().isEmpty()?"Not run":dryResult());
         String raw=active()?current("status"):command("archive",ticket.getString("last",""),restore());
         StringBuilder safe=new StringBuilder(restore()?"Stock v8\n":"Alpha 6\n");
         for(String line:raw.split("\n"))
@@ -176,13 +261,20 @@ final class Backend {
             || !current("authorize").trim().equals("AUTHORIZED")) throw new IOException();
     }
 
-    void confirmController() throws Exception {
-        if(pad()==null) throw new IOException();
+    boolean controllerAllowed() {
+        if(dryActive()) return false;
+        if(!active()) return true;
+        try { return status().calibrationAllowed(); } catch(Exception e) { return false; }
+    }
+
+    void confirmController(int device,boolean allChecked) throws Exception {
+        InputDevice currentPad=pad();
+        if(!allChecked || currentPad==null || currentPad.getId()!=device || !controllerAllowed()) throw new IOException();
         SharedPreferences.Editor change=ticket.edit();
         if(active()) {
             if(!status().calibrationAllowed() || !current("complete").trim().equals("CLOSED")) throw new IOException();
             change.putString("last",ticket.getString("id","")).remove("id");
         }
-        if(!change.putBoolean("padChecked",true).commit()) throw new IOException();
+        if(!change.putBoolean("rangeChecked",true).commit()) throw new IOException();
     }
 }

@@ -45,40 +45,65 @@ def start():
 
 
 assert shell("getprop", "ro.kernel.qemu") == "1"
+# Restrict locale setup and lifecycle events to the disposable AVD.
+adb("root")
+adb("wait-for-device")
+shell("setprop","persist.sys.locale","ru-RU")
+shell("stop")
+shell("start")
+for _ in range(60):
+    time.sleep(1)
+    try:
+        config=shell("am","get-config")
+        if "ru-rRU" in config or "ru-RU" in config:
+            break
+    except subprocess.CalledProcessError:
+        continue
+else:
+    raise AssertionError("Russian system locale unavailable")
+print("System configuration",shell("am","get-config").splitlines()[0])
 adb("install", "-r", out/"KONKR-MCU-Flasher-0.1.0-alpha.apk")
-shell("cmd","locale","set-app-locales",pkg,"--user","0","--locales","ru-RU")
-locale = shell("cmd","locale","get-app-locales",pkg,"--user","0")
-print("App locale requested by Android",locale)
-assert "ru-RU" in locale
 shell("wm","size","1080x1920")
 shell("wm","density","270")
 shell("settings", "put", "system", "accelerometer_rotation", "0")
 shell("settings", "put", "system", "user_rotation", "0")
 shell("input","keyevent","KEYCODE_WAKEUP")
 shell("wm","dismiss-keyguard")
-tap(start()["Check compatibility"])
-time.sleep(4)
+home=start()
 capture("portrait")
-shell("settings", "put", "system", "user_rotation", "1")
+tap(home["Check compatibility"])
+checks=screen("Compatibility checks")
+assert any("Failed" in label for label in checks if label)
+assert any("Not checked" in label for label in checks if label)
+assert any("Unsupported platform" in label for label in checks if label)
+capture("checks")
+shell("input","keyevent","KEYCODE_BACK")
+shell("settings","put","system","user_rotation","1")
 time.sleep(2)
-labels = screen("Install community firmware")
+labels=screen("Install community firmware")
 for label in ("Install community firmware","Restore original firmware"):
-    assert labels[label].get("enabled") == "false"
-assert any("Unsupported platform" in label for label in labels if label)
+    assert labels[label].get("enabled")=="false"
+assert "Blocked" in labels
 capture("landscape")
-shell("input", "keyevent", "KEYCODE_SLEEP")
+shell("input","keyevent","KEYCODE_SLEEP")
 time.sleep(2)
-shell("input", "keyevent", "KEYCODE_WAKEUP")
+shell("input","keyevent","KEYCODE_WAKEUP")
 shell("wm","dismiss-keyguard")
 screen("Check compatibility")
-shell("input", "swipe", "800", "900", "800", "100", "220")
+for _ in range(2):
+    shell("input","swipe","800","900","800","100","220")
+    time.sleep(.6)
 tap(screen("Test controller")["Test controller"])
-screen("Controller test")
+labels=screen("Controller test")
+assert any("Disconnected" in label for label in labels if label)
 capture("controller")
+shell("input","swipe","800","900","800","100","220")
+key="I tested all controls and they work"
+assert screen(key)[key].get("enabled")=="false"
 shell("input","keyevent","KEYCODE_BACK")
 tap(screen("About")["About"])
 screen("Close")
 capture("about")
 shell("am","force-stop",pkg)
 start()
-print("PASS install, English labels, blocked actions, rotation, sleep, test screen and cold restart")
+print("PASS English UI on Russian Android, blocked actions, rotation, sleep, no-controller gate and cold restart")

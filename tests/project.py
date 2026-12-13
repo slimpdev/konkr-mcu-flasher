@@ -14,6 +14,10 @@ for name in tracked:
     p = root / name
     if p.is_symlink() or p.stat().st_size > 250_000 or p.stat().st_size == 58_568:
         raise ValueError("Unexpected file type or size in " + name)
+    if name == "assets/RobotoMono-Regular.ttf":
+        assert hashlib.sha256(p.read_bytes()).hexdigest() == "af0bff7599c3df3831755c16e39b3c496df74b8c8d8a1161b14dc8461be17cb4"
+        assert "assets/OFL.txt" in tracked
+        continue
     text = p.read_text(encoding="utf-8")
     if "\0" in text or re.search(r"-----BEGIN [\w ]*PRIVATE KEY-----|github_pat_[\w]+|gh[pousr]_\w{20,}", text):
         raise ValueError("Binary data or possible credential in " + name)

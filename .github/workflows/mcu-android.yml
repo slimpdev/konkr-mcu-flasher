@@ -32,6 +32,7 @@ jobs:
       - name: Java tests, both ARM64 engines, test APK, signature and firmware audit
         run: |
           bash -n assets/session.sh
+          bash -n assets/rehearsal.sh
           python tests/project.py
           python build.py
           python tests/guards.py

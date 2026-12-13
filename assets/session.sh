@@ -66,20 +66,20 @@ case "$verb" in
     cat "$dir/run.log"
     exit 0 ;;
   probe)
-    [ ! -e "$base/active" ] && echo IDLE
-    if [ -c /dev/ttyHS1 ]; then echo UART; fi
-    if uart_free; then echo FREE; fi
+    if [ ! -e "$base/active" ]; then echo IDLE; else echo ACTIVE; fi
+    if [ -c /dev/ttyHS1 ]; then echo UART; else echo UART_MISSING; fi
+    if uart_free; then echo FREE; else echo NOT_FREE; fi
     if [ -r /data/system/aya/aya_firmware_local_version.conf ]; then echo CACHE; fi
     # Empty input must cause the packaged engine to exit before opening UART.
     mkdir "$dir"
     cd "$dir"
-    base64 -d > engine <<'HELPER'
-@HELPER@
-HELPER
-    verify engine '@ELF_SHA@'
+    echo DIRECTORY
+    unzip -p "$4" assets/alpha6 > engine
+    verify engine "$5"
     chmod 700 engine
     rc=0
     ./engine </dev/null > probe.log 2>&1 || rc=$?
+    if [ -r probe.log ]; then echo JOURNAL; fi
     if [ "$rc" = 2 ] && grep -qx 'ERROR ALPHA 6 SHA256' probe.log; then echo HELPER; fi
     rm -f engine probe.log
     cd "$base"
