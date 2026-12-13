@@ -33,6 +33,8 @@ jobs:
         run: |
           bash -n assets/bridge.sh
           bash -n assets/session.sh
+          sh -n tools/hold.sh
+          python tests/layout.py
           python tests/receive.py
           bash -n assets/rehearsal.sh
           python tests/project.py
@@ -43,7 +45,7 @@ jobs:
           alpha=$!
           python tests/pty_host.py --stock
           wait "$alpha"
-          (cd build && sha256sum -c SHA256SUMS)
+          (cd build && sha256sum -c SHA256SUMS && sha256sum -c RX-SHA256SUMS)
       - uses: actions/upload-artifact@v6
         with:
           name: KONKR-MCU-Flasher-test-only
@@ -51,6 +53,8 @@ jobs:
           path: |
             build/KONKR-MCU-Flasher-0.1.0-alpha.apk
             build/SHA256SUMS
+            build/KONKR-RX-Diagnostics-0.1.0-alpha.apk
+            build/RX-SHA256SUMS
           if-no-files-found: error
       - name: Enable the hosted runner's Android emulator
         run: |

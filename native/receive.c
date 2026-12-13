@@ -34,7 +34,7 @@ static inline long sc(long n,long a,long b,long c,long d,long e,long f) {
  asm volatile("svc #0" : "+r"(x0) : "r"(x8),"r"(x1),"r"(x2),"r"(x3),"r"(x4),"r"(x5):"memory"); return x0;
 }
 #endif
-static long now(void) { struct ts t; if(sc(N(clock_gettime),1,(long)&t,0,0,0,0)<0) return -1; return t.sec*1000+t.ns/1000000; }
+static long now(void) { struct ts t; if(sc(N(clock_gettime),7,(long)&t,0,0,0,0)<0) return -1; return t.sec*1000+t.ns/1000000; }
 static void closefd(int fd) { sc(N(close),fd,0,0,0,0,0); }
 
 #ifdef HOST_TEST
@@ -58,7 +58,41 @@ static void record(const char *p,ul n) {
     }
 }
 #define LINE(s) record(s,sizeof(s)-1)
+static void value(const char *label,ul n,unsigned v) {
+    char field[9]; const char digits[]="0123456789abcdef";
+    for(int k=7;k>=0;k--) { field[k]=digits[v&15];v>>=4; }
+    field[8]='\n';
+    record(label,n); record(field,9);
+}
+#define SHOW(s,v) value(s,sizeof(s)-1,v)
+static int tx_count(int fd) {
+    int counters[20]={0};
+    /* TIOCGICOUNT is a query only. Some drivers do not expose counters. */
+    if(sc(N(ioctl),fd,0x545d,(long)counters,0,0,0)<0) return -1;
+    return counters[5];
+}
 static int receive(int fd) {
+#ifdef OWNERSHIP_ONLY
+    /* No read, write, terminal configuration or bootloader protocol. */
+    long start=now();
+    if(start<0) return 4;
+    LINE("READY EXCLUSIVE HOLD_ONLY\n");
+    for(;;) {
+        long t=now();
+        if(t<start) return 4;
+#ifdef HOST_TEST
+        long left=LIMIT-(t-start);
+#else
+        long left=6000-(t-start);
+#endif
+        if(left<=0) return 0;
+        struct ts timeout={0,50000000};
+        long r=sc(N(ppoll),0,0,(long)&timeout,0,0,0);
+        if(r<0 && r!=-4) return 4;
+        int ex=-1;
+        if(sc(N(ioctl),fd,0x80045440,(long)&ex,0,0,0)<0 || ex!=1) return 7;
+    }
+#else
     const char marker[]="firmware updata mode runing";
     const char normal[]="osKernel Start...\r\n";
     const char hex[]="0123456789abcdef";
@@ -93,25 +127,41 @@ static int receive(int fd) {
             if(m==sizeof(marker)-1) return i==n-1 ? 0 : 6;
         }
     }
+#endif
 }
 static int run(const char *path) {
     if(!regular()) return 2;
     int fd=sc(N(openat),-100,(long)path,0x80900,0,0,0);
     if(fd<3) return 3;
-    int rc=3,ex=-1;
+    int rc=3,ex=-1,initial=-1,final=-1;
     struct { unsigned in,out,ctl,local; u8 rest[64]; } term;
-    if(sc(N(ioctl),fd,0x5401,(long)&term,0,0,0)<0 ||
-       (term.in&0x1de8) || (term.out&1) || (term.local&0x4b)) goto done;
+    if(sc(N(ioctl),fd,0x5401,(long)&term,0,0,0)<0) goto done;
+    SHOW("IFLAG ",term.in); SHOW("OFLAG ",term.out);
+    SHOW("CFLAG ",term.ctl); SHOW("LFLAG ",term.local);
+    if((term.in&0x1fe8) || (term.out&1) || (term.local&0x4b)) goto done;
 #ifndef HOST_TEST
     if((term.ctl&0x800011ffU)!=0x10b2) goto done;
 #endif
     if(sc(N(ioctl),fd,0x80045440,(long)&ex,0,0,0)<0 || ex ||
        sc(N(ioctl),fd,0x540c,0,0,0,0)<0) goto done;
-    if(sc(N(ioctl),fd,0x80045440,(long)&ex,0,0,0)==0 && ex==1) rc=receive(fd);
+    if(sc(N(ioctl),fd,0x80045440,(long)&ex,0,0,0)==0 && ex==1) {
+        initial=tx_count(fd);
+        rc=receive(fd);
+        final=tx_count(fd);
+        if(initial<0 || final<0) LINE("DRIVER_TX UNKNOWN\n");
+        else if(initial!=final) { LINE("DRIVER_TX CHANGED\n"); rc=8; }
+        else LINE("DRIVER_TX UNCHANGED\n");
+    }
     if(sc(N(ioctl),fd,0x540d,0,0,0,0)<0) rc=7;
+    else if(sc(N(ioctl),fd,0x80045440,(long)&ex,0,0,0)<0 || ex!=0) rc=7;
+    else LINE("EXCLUSIVE RELEASED\n");
 done:
     closefd(fd);
+#ifdef OWNERSHIP_ONLY
+    if(!rc) LINE("HOLD COMPLETE\n");
+#else
     if(!rc) LINE("BOOT_MARKER VERIFIED\n");
+#endif
     else if(rc==5) LINE("TIMEOUT\n");
     else LINE("INCONCLUSIVE\n");
     LINE("UART_TX_BYTES 0\n");

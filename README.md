@@ -40,6 +40,10 @@ The controller test shows raw stick position, trigger travel and RT peak. Start 
 
 [Vendor behavior, root staging, safety review and proposed receive-only rehearsal](docs/Transport-review.md). Compatibility checks use random files to test both staging paths. The receive-only instrument has no enabled hardware launch route.
 
+## RX diagnostics
+
+The separate **KONKR RX Diagnostics** test APK reviews local evidence and runs the controller test. It carries no firmware engines and cannot launch a hardware operation. See the [Flash layout investigation](docs/Flash-layout.md) and [ownership and recovery plan](docs/Ownership.md). The existing physical write gates remain in force.
+
 ## Support Development
 
 **Enjoying KONKR MCU Flasher?**

@@ -32,14 +32,15 @@ def sha(path):
 
 def native(folder):
     assert version("ziglang") == "0.14.1"
-    for name in ("alpha6", "stock", "receive"):
+    for name in ("alpha6", "stock", "receive", "hold"):
         exe = folder / name
         zig = [sys.executable, "-m", "ziglang"]
         run(*zig, "cc", "-target", "aarch64-linux-gnu", "-mcpu=baseline", "-O2",
             "-g0", "-ffreestanding", "-fno-stack-protector", "-fno-sanitize=all",
             "-fno-builtin", "-fno-pic", "-fno-pie", "-nostdlib",
             *(["-DRESTORE_STOCK"] if name=="stock" else []),
-            "-c", "native/receive.c" if name=="receive" else "native/engine.c", "-o", folder/"engine.o")
+            *(["-DOWNERSHIP_ONLY"] if name=="hold" else []),
+            "-c", "native/receive.c" if name in ("receive","hold") else "native/engine.c", "-o", folder/"engine.o")
         run(*zig, "ld.lld", "-m", "aarch64elf", "-static", "-s", "-z",
             "max-page-size=65536", "-e", "_start", folder/"engine.o", "-o", exe)
         data = exe.read_bytes()
@@ -63,6 +64,44 @@ def audit(apk, folder):
         for name in ("alpha6", "stock", "receive"):
             if z.read("assets/"+name) != (folder/name).read_bytes():
                 raise ValueError("Helper mismatch")
+
+
+def diagnostics(folder,key):
+    package=Path("diagnostic")
+    classes=folder/"diagnostic-classes"
+    dex=folder/"diagnostic-dex"
+    classes.mkdir()
+    dex.mkdir()
+    sources=[SRC/(n+".java") for n in ("Screen","ControllerActivity","PadTest")]
+    javac=["javac","-encoding","UTF-8","--release","8","-Xlint:-options"]
+    run(*javac,"-d",folder/"tests",package/"Evidence.java",package/"EvidenceTest.java")
+    run("java","-ea","-cp",folder/"tests","dev.slimp.konkrmcu.EvidenceTest")
+    run(*javac,"-classpath",JAR,"-d",classes,*sources,package/"MainActivity.java",package/"Backend.java",package/"Evidence.java")
+    run(tool("d8"),"--min-api","26","--lib",JAR,"--output",dex,*classes.rglob("*.class"))
+    raw,aligned=folder/"rx-raw.apk",folder/"rx-aligned.apk"
+    run(tool("aapt2"),"link","-I",JAR,"--manifest",package/"AndroidManifest.xml","-o",raw,folder/"res.zip")
+    with zipfile.ZipFile(raw,"a",compression=zipfile.ZIP_DEFLATED) as z:
+        z.write(dex/"classes.dex","classes.dex")
+        for path in ("assets/OFL.txt","assets/RobotoMono-Regular.ttf"):
+            z.write(path,path)
+        for name in ("receive","hold"):
+            z.write(folder/name,"assets/"+name)
+    run(tool("zipalign"),"-f","-p","4",raw,aligned)
+    apk=OUT/"KONKR-RX-Diagnostics-0.1.0-alpha.apk"
+    run(tool("apksigner"),"sign","--ks",key,"--ks-key-alias","test","--ks-pass","pass:android",
+        "--key-pass","pass:android","--out",apk,aligned)
+    run(tool("apksigner"),"verify","--verbose",apk)
+    with zipfile.ZipFile(apk) as z:
+        allowed={"AndroidManifest.xml","res/drawable/icon.xml","res/drawable/heart.xml","resources.arsc",
+                 "assets/receive","assets/hold","assets/OFL.txt","assets/RobotoMono-Regular.ttf","classes.dex",
+                 "META-INF/MANIFEST.MF","META-INF/TEST.RSA","META-INF/TEST.SF"}
+        assert len(z.namelist())==len(allowed) and set(z.namelist())==allowed
+        for name in ("receive","hold"):
+            assert z.read("assets/"+name)==(folder/name).read_bytes()
+        for forbidden in (b"/product/bin/xsu",b"FirmwarePatch",b"/dev/tty",b"ProcessBuilder",b"sendBroadcast"):
+            assert forbidden not in z.read("classes.dex")
+    (OUT/"RX-SHA256SUMS").write_bytes(f"{sha(apk)}  {apk.name}\n".encode())
+    print(sha(apk),apk)
 
 
 def build(folder):
@@ -103,6 +142,7 @@ def build(folder):
         "--ks-pass", "pass:android", "--key-pass", "pass:android", "--out", APK, aligned)
     run(tool("apksigner"), "verify", "--verbose", APK)
     audit(APK, folder)
+    diagnostics(folder,key)
     (OUT/"SHA256SUMS").write_bytes(f"{sha(APK)}  {APK.name}\n".encode())
     print(sha(APK), APK)
 

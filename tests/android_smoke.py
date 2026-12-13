@@ -111,3 +111,13 @@ capture("about")
 shell("am","force-stop",pkg)
 start()
 print("PASS English UI on Russian Android, blocked actions, rotation, sleep, no-controller gate and cold restart")
+
+adb("install","-r",out/"KONKR-RX-Diagnostics-0.1.0-alpha.apk")
+shell("am","start","-W","-n","dev.slimp.konkrrx/dev.slimp.konkrmcu.MainActivity")
+labels=screen("KONKR RX Diagnostics")
+assert "Hardware launch locked" in labels
+assert "Install community firmware" not in labels
+capture("rx")
+tap(screen("Test controller")["Test controller"])
+screen("Controller test")
+print("PASS independent RX APK, locked dashboard and controller activity")

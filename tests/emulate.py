@@ -27,7 +27,9 @@ class Sandbox:
     def __init__(self,path,firmware,case,sim=False):
         self.elf=ELFFile(io.BytesIO(path.read_bytes()))
         self.case=case
-        self.receive=path.name=='receive'
+        self.receive=path.name in ('receive','hold')
+        self.hold=path.name=='hold'
+        self.count_reads=0
         self.input=io.BytesIO((b'\0' if sim else b'')+firmware)
         self.writes=[]
         self.packets=list(pack_blocks(firmware))
@@ -79,11 +81,21 @@ class Sandbox:
                 self.opened=True;r=4
         elif n==57:require(a in (4,7),'close')
         elif n==29:
-            if b==0x5401:u.mem_write(c,struct.pack('<IIII',0,0,0x10b2,0)+bytes(20))
+            if self.receive: assert a==4 and b in (0x5401,0x545d,0x80045440,0x540c,0x540d)
+            if b==0x5401:u.mem_write(c,struct.pack('<IIII',0x400 if self.case=="flow" else 0,0,0x10b2,8 if self.case=="echo" else 0)+bytes(20))
+            elif b==0x545d and self.receive:
+                self.count_reads+=1
+                if self.case=="unknown":r=-25
+                else:u.mem_write(c+20,struct.pack("<I",self.count_reads if self.case=="tx" else 7))
             elif b==0x80045440:u.mem_write(c,struct.pack('<I',self.locked or int(self.case=='busy')))
-            elif b==0x540c:self.locked=1
+            elif b==0x540c:
+                if self.receive: assert a==4
+                self.locked=1
             elif b==0x540d:self.locked=0
             else:raise ValueError('ioctl')
+        elif n==73 and self.hold:
+            assert not a and not b and self.locked
+            self.time+=self.millis(c)
         elif n==73:
             fd,ev,_=struct.unpack('<ihh',u.mem_read(a,8))
             require(fd==4 and self.locked,'poll')
@@ -92,6 +104,7 @@ class Sandbox:
                 u.mem_write(a+6,struct.pack('<h',ev));r=1
             else:self.time+=self.millis(c)
         elif n==63:
+            assert not self.hold
             if a==0:data=self.input.read(min(c,8192))
             else:
                 require(a==4 and self.locked,'read')
@@ -124,7 +137,13 @@ class Sandbox:
 
 
 def main():
-    for case,code in [('success',0),('busy',3),('wrongboot',6),('ttylog',2),('rx_timeout',5)]:
+    for case,code in [("success",0),("busy",3),("unknown",0),("tx",8),("flow",3),("echo",3)]:
+        t=Sandbox(Path("build/hold"),b"",case)
+        assert not t.writes and t.exited==code
+        if code!=3: assert b"EXCLUSIVE RELEASED" in t.out
+        if case=="unknown": assert b"DRIVER_TX UNKNOWN" in t.out
+    print("PASS ARM64 ownership-only, no UART reads or writes, release and TX counter")
+    for case,code in [('success',0),('busy',3),('wrongboot',6),('ttylog',2),('rx_timeout',5),('tx',8),('echo',3),('flow',3)]:
         t=Sandbox(Path('build/receive'),b'',case)
         assert not t.writes and t.exited==code and (b'BOOT_MARKER VERIFIED' in t.out)==(code==0)
     print('PASS ARM64 read-only open, FD audit, fragmented marker, busy, normal boot, unsafe log')

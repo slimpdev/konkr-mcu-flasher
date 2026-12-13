@@ -33,6 +33,8 @@ for name in tracked:
             if path not in tracked and not any(f.startswith(path + "/") for f in tracked):
                 raise ValueError("Invalid local link in " + name + " to " + href)
 
+diagnostic = ET.parse(root / "diagnostic/AndroidManifest.xml").getroot()
+assert diagnostic.get("package")=="dev.slimp.konkrrx" and not diagnostic.findall("uses-permission")
 manifest = ET.parse(root / "AndroidManifest.xml").getroot()
 assert not manifest.findall("uses-permission")
 patch = json.loads((root / "patches/kr02-b-v8.1-alpha6.json").read_text())

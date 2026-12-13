@@ -44,3 +44,7 @@ Run tests/android_smoke.py only on a disposable Android 35 x86_64 emulator. It u
 ## Distribution
 
 The workflow uploads only the test APK and SHA256SUMS plus separate emulator screenshots. Each clean build creates a disposable test key. These APKs are unsuitable for public releases. Firmware v8.1 Alpha 6 is versioned independently. The first planned app tag is `v0.1.0-alpha`. Use a separate persistent release key held outside Git in a protected signing environment, verify its certificate, regenerate SHA256SUMS after signing and require explicit maintainer approval. No publishing job is configured.
+
+## Diagnostics
+
+The same build produces KONKR-RX-Diagnostics-0.1.0-alpha.apk and RX-SHA256SUMS. The diagnostic package dev.slimp.konkrrx can coexist with the main app. The Java sources in diagnostic/ replace the main Activity and backend. The APK audit rejects write helpers, root scripts and unexpected files. Run the synthetic layout tests with `python tests/layout.py`. Inspect private files offline with `python tools/flash_layout.py /private/package.zip --stock /private/stock.bin`. Do not upload private inputs or hardware reports.
