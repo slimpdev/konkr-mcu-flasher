@@ -52,11 +52,13 @@ def native(folder):
 
 def audit(apk, folder):
     allowed = {"AndroidManifest.xml", "classes.dex", "resources.arsc", "res/drawable/icon.xml", "res/drawable/heart.xml",
-               "assets/alpha6", "assets/stock", "assets/receive", "assets/bridge.sh", "assets/session.sh", "assets/rehearsal.sh", "assets/OFL.txt", "assets/RobotoMono-Regular.ttf",
+               "assets/calibration.png", "assets/firmware-mode.png", "assets/alpha6", "assets/stock", "assets/receive", "assets/bridge.sh", "assets/session.sh", "assets/rehearsal.sh", "assets/OFL.txt", "assets/RobotoMono-Regular.ttf",
                "META-INF/MANIFEST.MF", "META-INF/TEST.SF", "META-INF/TEST.RSA"}
     with zipfile.ZipFile(apk) as z:
         if set(z.namelist()) - allowed or len(z.namelist()) != len(set(z.namelist())):
             raise ValueError("Unexpected APK entries: " + repr(set(z.namelist()) - allowed))
+        for guide in ("assets/calibration.png", "assets/firmware-mode.png"):
+            assert z.read(guide) == Path(guide).read_bytes()
         for name in z.namelist():
             blob = z.read(name)
             if len(blob) == 58568 or b"\xa0\x58\x00\x20\x9d\xc1\x00\x08" in blob:
@@ -82,7 +84,7 @@ def diagnostics(folder,key):
     run(tool("aapt2"),"link","-I",JAR,"--manifest",package/"AndroidManifest.xml","-o",raw,folder/"res.zip")
     with zipfile.ZipFile(raw,"a",compression=zipfile.ZIP_DEFLATED) as z:
         z.write(dex/"classes.dex","classes.dex")
-        for path in ("assets/OFL.txt","assets/RobotoMono-Regular.ttf"):
+        for path in ("assets/OFL.txt","assets/RobotoMono-Regular.ttf","assets/calibration.png","assets/firmware-mode.png"):
             z.write(path,path)
         for name in ("receive","hold"):
             z.write(folder/name,"assets/"+name)
@@ -126,7 +128,7 @@ def build(folder):
         "-o", raw, folder/"res.zip")
     with zipfile.ZipFile(raw, "a", compression=zipfile.ZIP_DEFLATED) as z:
         z.write(dex/"classes.dex", "classes.dex")
-        for path in ("assets/OFL.txt","assets/RobotoMono-Regular.ttf"):
+        for path in ("assets/OFL.txt","assets/RobotoMono-Regular.ttf","assets/calibration.png","assets/firmware-mode.png"):
             z.write(path,path)
         for script in ("assets/bridge.sh", "assets/session.sh", "assets/rehearsal.sh"):
             z.writestr(script, Path(script).read_text(encoding="utf8"))
@@ -142,7 +144,6 @@ def build(folder):
         "--ks-pass", "pass:android", "--key-pass", "pass:android", "--out", APK, aligned)
     run(tool("apksigner"), "verify", "--verbose", APK)
     audit(APK, folder)
-    diagnostics(folder,key)
     (OUT/"SHA256SUMS").write_bytes(f"{sha(APK)}  {APK.name}\n".encode())
     print(sha(APK), APK)
 

@@ -19,7 +19,7 @@ The on-device AYASettings classes.dex shows the following chain. Offsets are DEX
 * KR02 inherits AR14. Its inherited Q0 and m delegate through IAyaDeviceConfig.DefaultImpls.p and q. The default URL builders c/k select dfu_update_ab.txt and d/l select dfu_update_b.txt. These describe vendor distribution policy. A version 8 input is outside both positive below-threshold ranges.
 * The inspected device properties, device tree names, SPI attributes, controller configuration, installed serial libraries and historical packages yielded no independently authenticated physical revision. A B image and a larger AB package alone cannot establish mutually exclusive physical boards.
 
-Keep the gate closed. Request a manufacturer mapping from a physical PCB marking or immutable, documented board ID to the supported image and recovery package. Verify on independently identified B and AB units, including a negative test. If the vendor instead confirms these are different update regions, review the memory map before changing compatibility rules. A user checkbox cannot replace this evidence.
+The current [payload evidence](Flash-layout.md) supports treating B as an application image. The hardware check separately requires the reference Elite platform, build and joystick. The exact stock digest excludes AB and other applications. Recovery remains an independent blocker.
 
 ## 3. Port lifecycle
 

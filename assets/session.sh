@@ -23,19 +23,76 @@ dir=$base/$token
 [ "$(getprop ro.build.display.id)" = 01.00_20260409_private_user ] || exit 4
 
 hardware_ready() {
-    # No validated physical B vs AB identifier or mobile hotkey sequence yet.
-    # A cached version, board name or image hash cannot satisfy this check.
+    # Diagnostic build. No verified exit from bootloader without a write.
     return 1
 }
 verify() {
     [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$2" ]
 }
-uart_free() {
+aya=com.ayaneo.settings
+gw=com.ayaneo.gamewindow
+owners_match() {
     [ -c /dev/ttyHS1 ] && [ -r /dev/ttyHS1 ] && [ -w /dev/ttyHS1 ] || return 1
-    owners=$(lsof 2>/dev/null) || return 1
-    echo "$owners" | grep -q PID || return 1
-    if echo "$owners" | grep -Fq /dev/ttyHS1; then return 1; fi
-    return 0
+    # Stream the process table. A full snapshot can exceed Android argv limits.
+    (set -o pipefail
+    timeout 5 lsof 2>/dev/null | awk -v expected="$1" '
+        NR==1 && /PID/ {header=1}
+        /\/dev\/ttyHS1/ || /CHR[ \t]+239,1[ \t]/ {
+            seen=1
+            if ($2 != expected || expected=="none") bad=1
+        }
+        END {exit !(header && NR>1 && !bad && (seen || expected=="none"))}')
+}
+uart_free() { owners_match none; }
+package_ready() {
+    pkg=$(timeout 5 dumpsys package "$1") || return 1
+    echo "$pkg" | grep -Fxq "    versionName=$2" &&
+    echo "$pkg" | grep -Eq 'User 0: .*installed=true .*stopped=false .*enabled=0 '
+}
+baseline() {
+    [ "$(am get-current-user)" = 0 ] &&
+    package_ready "$aya" 1.1.109 && package_ready "$gw" 1.5.103 &&
+    pidof "$aya" >/dev/null && gwpid=$(pidof "$gw") &&
+    owners_match "$gwpid" || return 1
+    services=$(dumpsys activity services "$gw") || return 1
+    for component in WindowKeyEventService AyaAidlService NotificationService; do
+        echo "$services" | grep -q "ServiceRecord.*\.$component " || return 1
+    done
+}
+paused() {
+    processes=$(ps -A -o NAME) || return 1
+    echo "$processes" | grep -qx init || return 1
+    if echo "$processes" | grep -Eq '^com\.ayaneo\.(settings|gamewindow)(:|$)'; then
+        echo SERVICE_RESTART
+        return 1
+    fi
+}
+quiet() { paused && uart_free && paused; }
+pause_services() {
+    baseline && power || return 1
+    mkdir resume-pending || return 1
+    sync
+    timeout 6 am force-stop --user 0 "$aya" &&
+    timeout 6 am force-stop --user 0 "$gw" && quiet
+}
+resume_services() {
+    [ -d resume-pending ] || return 0
+    timeout 6 am startservice --user 0 -n "$gw/.service.NotificationService" >>services.log 2>&1 || :
+    timeout 8 am start --user 0 -n "$aya/.ui.global.MainActivity" >>services.log 2>&1 || :
+    for tick in 1 2 3 4 5; do
+        sleep 1
+        if baseline; then
+            rmdir resume-pending || return 1
+            echo SERVICES_RESTORED >> services.log
+            return 0
+        fi
+    done
+    echo RESTORE_UNCONFIRMED >> services.log
+    return 1
+}
+display_off() {
+    (set -o pipefail
+    dumpsys display | grep -E '^[[:space:]]*mScreenState=OFF[[:space:]]*$' >/dev/null)
 }
 power() {
     battery=$(dumpsys battery) || return 1
@@ -61,6 +118,48 @@ if [ ! -e "$base" ]; then mkdir -m 700 "$base"; fi
 [ ! -L "$base" ] && [ "$(stat -c '%u:%a' "$base")" = 0:700 ] || exit 5
 
 case "$verb" in
+  servicecheck)
+    # Maintainer only. No UI entry point, engine, image or tty open.
+    trap '' HUP
+    power && baseline && [ ! -e "$dir" ] || exit 20
+    mkdir "$dir"
+    cd "$dir"
+    mkdir "$base/active"
+    finish_check() {
+        result=$?
+        trap - EXIT
+        trap "" INT TERM
+        if [ -f waking ]; then input keyevent KEYCODE_WAKEUP || :; fi
+        if resume_services; then
+            mv "$base/active" closed || exit 23
+            echo "RESTORED result=$result"
+        else
+            echo RESTORE_UNCONFIRMED
+            exit 22
+        fi
+        exit "$result"
+    }
+    trap finish_check EXIT
+    trap "exit 27" INT TERM
+    echo "$token servicecheck" > "$base/active/ticket"
+    pause_services || exit 21
+    echo PAUSED
+    : > waking
+    input keyevent KEYCODE_SLEEP
+    sleep 2
+    for tick in 1 2 3 4 5 6; do
+        power && quiet || exit 24
+        display_off || exit 25
+        dumpsys power | grep 'mWakefulness=' || exit 25
+        echo "OFF_FREE $tick"
+        sleep 1
+    done
+    input keyevent KEYCODE_WAKEUP
+    mv waking woke
+    sleep 2
+    quiet && (set -o pipefail; dumpsys power | grep -xE '[[:space:]]*mWakefulness=Awake[[:space:]]*' >/dev/null) || exit 26
+    echo AWAKE_FREE
+    exit 0 ;;
   archive)
     [ "$(cat "$dir/closed/ticket")" = "$token $target" ] || exit 7
     cat "$dir/run.log"
@@ -91,7 +190,7 @@ case "$verb" in
     rmdir "$dir"
     exit 0 ;;
   prepare)
-    hardware_ready && power && uart_free || exit 6
+    hardware_ready && power && baseline || exit 6
     [ ! -e "$dir" ] && [ ! -L "$dir" ] || exit 6
     mkdir "$base/active"
     printf '%s %s\n' "$token" "$target" > "$base/active/ticket"
@@ -141,24 +240,29 @@ case "$verb" in
     echo "$$" > pid
     cut -d" " -f22 /proc/$$/stat > birth
     before_engine_failure() {
+        resume_services || echo RESTORE_UNCONFIRMED >> services.log
         echo PREPARE_FAILED > state
         restore global stay_on_while_plugged_in "$(cat stay)" || :
         restore system screen_off_timeout "$(cat timeout)" || :
     }
     trap before_engine_failure EXIT
-    # Candidate sequence only. A no-write console trial is required first.
+    pause_services || exit 10
     attempts=30
     until dumpsys power | grep -Eq '^[[:space:]]*mWakefulness=Asleep[[:space:]]*$'; do
+        quiet && power || exit 10
         [ "$attempts" -gt 0 ] || exit 9
         attempts=$((attempts-1))
         sleep 1
     done
-    sleep 5
+    for tick in 1 2 3 4 5; do
+        sleep 1
+        quiet && power && display_off || exit 9
+    done
     dumpsys power | grep -Eq '^[[:space:]]*mWakefulness=Asleep[[:space:]]*$'
     for app in com.ayaneo.settings com.ayaneo.gamewindow strace konkr-bpf stock_flash community_flash stock_v8_flash alpha3_flash alpha4_flash alpha5_flash alpha6_flash; do
         if pidof "$app" >/dev/null 2>&1; then exit 10; fi
     done
-    hardware_ready && power && uart_free && [ ! -e arm ] || exit 11
+    hardware_ready && power && quiet && [ ! -e arm ] || exit 11
     verify input.bin "$hash"
     verify engine "$(cat engine.sha)"
     verify worker.sh "$(cat worker.sha)"
@@ -188,7 +292,7 @@ case "$verb" in
     esac
     if [ -f run.log ]; then cat run.log; fi ;;
   authorize)
-    hardware_ready && power && awake || exit 14
+    hardware_ready && power && awake && paused || exit 14
     [ "$(cat state)" = RUNNING ] && [ ! -e arm ] || exit 15
     [ -s birth ] && [ "$(cut -d" " -f22 /proc/$(cat pid)/stat)" = "$(cat birth)" ] || exit 15
     [ "$(tail -n 1 run.log)" = WAIT_ARM ] && grep -qx 'BOOT_MARKER VERIFIED' run.log || exit 16
@@ -200,6 +304,7 @@ case "$verb" in
     [ ! -e closed ] && [ -d authorization-used ] || exit 17
     restore global stay_on_while_plugged_in "$(cat stay)"
     restore system screen_off_timeout "$(cat timeout)"
+    resume_services || exit 17
     mv "$base/active" "$dir/closed"
     echo CLOSED ;;
   *) exit 18 ;;

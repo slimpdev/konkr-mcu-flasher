@@ -176,7 +176,8 @@ final class Backend {
             if(b.getIntExtra(BatteryManager.EXTRA_SCALE,-1)==100)
                 c.battery=b.getIntExtra(BatteryManager.EXTRA_LEVEL,-1);
         }
-        c.input=pad()!=null && ticket.getBoolean("rangeChecked",false);
+        c.hardware=c.platform && pad()!=null;
+        c.input=c.hardware && ticket.getBoolean("rangeChecked",false);
         c.image=verified();
         List<String> flags=Collections.emptyList();
         if(c.platform) {
@@ -218,9 +219,9 @@ final class Backend {
         d.add("UART access",Diagnostics.observed(c.uart || flags.contains("UART_MISSING"),c.uart && c.free),
             c.free?"No owner detected. Port left unopened.":c.uart?"Busy or exclusive access unconfirmed.":"");
         d.add("Previous session",Diagnostics.observed(active() || probed,c.idle),"");
-        d.add("MCU identification",UNKNOWN,"Physical KR02 B and AB cannot yet be distinguished.");
-        d.add("Vendor recovery",UNKNOWN,"Requires validation on the target.");
-        d.add("Original firmware",Diagnostics.action(true,c.image),c.image?"Stock v8 and Alpha 6 hashes verified.":"Import verified KR02 B stock v8.");
+        d.add("Controller hardware",Diagnostics.observed(c.platform,c.hardware),"Elite platform and 4001:0428 joystick. Installed firmware unknown.");
+        d.add("Vendor recovery",UNKNOWN,"No verified bootloader exit without writing.");
+        d.add("Original firmware",Diagnostics.action(true,c.image),c.image?"KR02 B application verified. Stock v8 and Alpha 6 hashes match.":"Import verified KR02 B stock v8.");
         d.add("External power",Diagnostics.action(plugKnown,c.powered),c.powered?"":"Connect USB or AC power.");
         d.add("Battery",Diagnostics.action(c.battery>=0 && c.battery<=100,c.battery>=60),
             (c.battery>=0?c.battery+"% · ":"")+"60% minimum");

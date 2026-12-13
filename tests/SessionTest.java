@@ -10,7 +10,6 @@ public class SessionTest {
 
     public static void main(String[] args) throws Exception {
         Session.Checks c = new Session.Checks();
-        c.variant="KR02 B";
         c.battery=60;
         for (java.lang.reflect.Field f: c.getClass().getFields())
             if (f.getType()==boolean.class) f.setBoolean(c,true);
@@ -23,7 +22,7 @@ public class SessionTest {
         c.battery=59;
         check(!c.blockers().isEmpty());
         c.battery=100;
-        c.variant="KR02 AB";
+        c.hardware=false;
         check(!c.blockers().isEmpty());
         for (boolean restore : new boolean[]{true,false}) {
             check(Session.read("PREPARING","",restore,false,false).state==PREPARING);

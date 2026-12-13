@@ -39,7 +39,10 @@ PASS Stock v8 raw and local ZIP fixture, rejection of a different image, exact c
 PASS Physical controller test, full travel, release, quiet right-stick sweep, reset and export.
 PARTIAL Screen observer survived app termination. Dozing and wake recorded.
         Full sleep remains unverified.
-BLOCKED UART busy, physical B vs AB unresolved, vendor recovery unverified.
+PASS Supervised service-only stop, six OFF/Dozing samples, wake and restoration.
+PASS Owner confirmed input after restoration. Both full-screen guides opened.
+PASS ARM64 simulation of both transfers with private references and negative cases.
+BLOCKED Safe return from firmware mode without a write remains unverified.
 UNTESTED Bootloader, on-device transfer, post-write reminder through a physical reboot,
          stock restore and MCU Flash readback. No public APK release.
 

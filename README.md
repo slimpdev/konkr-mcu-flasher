@@ -1,8 +1,8 @@
 # KONKR MCU Flasher · Community Edition
 
-**v0.1.0-alpha · test builds only · physical installation and rollback locked**
+**v0.1.0-alpha · diagnostic build · physical installation and rollback locked**
 
-This unofficial Android app prepares the v8.1 Alpha 6 SPI stability fix for the KONKR Pocket FIT Elite with a KR02 B controller. The two-byte change runs inside the controller. It applies no Android input filter and could affect controller behavior under both Android and Linux. The existing [Input Fix](https://github.com/slimpdev/konkr-pocket-fit-input-fix) is a separate project with different risks.
+This unofficial Android app prepares the v8.1 Alpha 6 SPI stability fix for the KONKR Pocket FIT Elite using the exact KR02 B stock v8 application image. The two-byte change runs inside the controller. It applies no Android input filter and could affect controller behavior under both Android and Linux. The existing [Input Fix](https://github.com/slimpdev/konkr-pocket-fit-input-fix) is a separate project with different risks.
 
 **A failed MCU write can disable the controller.** The previous desktop workflow was tried on one handheld. [On-device diagnostics](docs/Hardware-validation.md) worked on one Elite. Physical installation and recovery through Android remain untested. Do not enter the bootloader for this test build.
 
@@ -17,7 +17,7 @@ This unofficial Android app prepares the v8.1 Alpha 6 SPI stability fix for the 
 
 The Android app and MCU firmware have independent versions. This repository builds without a checkout of Input Fix. Its original five MCU commits were extracted from [the preview branch](https://github.com/slimpdev/konkr-pocket-fit-input-fix/tree/29e8fc20e2d1cc73d33a94a756790b6b5d4b9237/mcu-android). Each imported commit records its source revision.
 
-## Try the test build
+## Try the diagnostic build
 
 Build from source using the [build guide](docs/Build.md) or select a successful [MCU Android workflow run](https://github.com/slimpdev/konkr-mcu-flasher/actions/workflows/mcu-android.yml) and download the test artifact. Check its SHA-256 against the included SHA256SUMS.
 
@@ -40,11 +40,17 @@ The controller test shows raw stick position, trigger travel and RT peak. Start 
 
 [Vendor behavior, root staging, safety review and proposed receive-only rehearsal](docs/Transport-review.md). Compatibility checks use random files to test both staging paths. The receive-only instrument has no enabled hardware launch route.
 
-## RX diagnostics
+## Controller guides
 
-**Hardware trial suspended.** GameWindow crashed twice during a supervised exclusive wake trial. Android restarted it and controller input recovered. Both probe launchers are now disabled. See the [physical findings](docs/Ownership.md) before considering any future rehearsal.
+Open **Controller calibration** or **Recovery guide** and tap the illustration to enlarge it. The left Navigation button is above the left stick. The lower drawing looks down at the top edge. The firmware-mode guide is for identifying controls only. **Do not perform its steps with this build.** No ready signal is issued.
 
-The separate **KONKR RX Diagnostics** test APK reviews local evidence and runs the controller test. It carries no firmware engines and cannot launch a hardware operation. See the [Flash layout investigation](docs/Flash-layout.md) and [ownership and recovery plan](docs/Ownership.md). The existing physical write gates remain in force.
+[Calibration reset](assets/calibration.png) · [Firmware-mode reference](assets/firmware-mode.png) · [Application image layout](docs/Flash-layout.md)
+
+## Validation status
+
+One supervised service-only check observed six display-off samples in Dozing with no listed UART owner. The controller worked after restoration. The test did not open the port or enter firmware mode. The former exclusive wake test remains retired after two GameWindow crashes. See [hardware validation](docs/Hardware-validation.md) and [ownership history](docs/Ownership.md).
+
+The desktop success log documents recovery after a completed transfer. Safe exit from the bootloader without a write remains unverified. This build ships as a single diagnostic APK for testing. There is no public release.
 
 ## Support Development
 

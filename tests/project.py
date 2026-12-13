@@ -14,6 +14,13 @@ for name in tracked:
     p = root / name
     if p.is_symlink() or p.stat().st_size > 250_000 or p.stat().st_size == 58_568:
         raise ValueError("Unexpected file type or size in " + name)
+    guides = {
+        "assets/calibration.png": "c88eaa593fbda997ed97a1c8e15763f49b4298dbb9167d3061e4132be01e5dd1",
+        "assets/firmware-mode.png": "ce4ea20f6cc80494b8175d96e809d6c3b22691374695d9bcce7c24e678c36947",
+    }
+    if name in guides:
+        assert hashlib.sha256(p.read_bytes()).hexdigest() == guides[name]
+        continue
     if name == "assets/RobotoMono-Regular.ttf":
         assert hashlib.sha256(p.read_bytes()).hexdigest() == "af0bff7599c3df3831755c16e39b3c496df74b8c8d8a1161b14dc8461be17cb4"
         assert "assets/OFL.txt" in tracked

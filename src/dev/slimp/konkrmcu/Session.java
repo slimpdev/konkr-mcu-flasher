@@ -14,7 +14,7 @@ public final class Session {
     public static final class Checks {
         public boolean platform, root, helper, uart, free, powered, input, recovery,
             mobileValidated, image, idle;
-        public String variant = "Unknown";
+        public boolean hardware;
         public int battery = -1;
 
         public List<String> blockers() {
@@ -22,7 +22,7 @@ public final class Session {
             if (!platform) why.add("Expected Pocket FIT Elite, SM8750P, sun, arm64 and the tested Android build.");
             if (!root) why.add("APK root and SELinux context unconfirmed.");
             if (!helper) why.add("Helper execution or journal access unconfirmed.");
-            if (!"KR02 B".equals(variant)) why.add("Physical KR02 B identity unconfirmed.");
+            if (!hardware) why.add("Reference Elite controller not detected.");
             if (!uart) why.add("UART unavailable or unconfirmed.");
             else if (!free) why.add("UART busy or ownership unknown.");
             if (!input) why.add("Controller operation unconfirmed.");

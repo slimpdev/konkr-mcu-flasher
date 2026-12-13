@@ -38,15 +38,15 @@ public final class MainActivity extends Screen {
         stretch(brand);
         brand.setPadding(dp(12),0,0,0);
         text(brand,"KONKR MCU Flasher",26,WHITE);
-        text(brand,"Community Edition   ·   v0.1.0-alpha"+(wide?"":"   ·   Test build"),13,TEXT);
-        if(wide) badge(header,"Test build");
+        text(brand,"Community Edition   ·   v0.1.0-alpha"+(wide?"":"   ·   Diagnostic build"),13,TEXT);
+        if(wide) badge(header,"Diagnostic build");
         LinearLayout row=columns();
         LinearLayout left=card(row), right=card(row);
         text(left,"Device",20,WHITE);
         divider(left);
         field(left,"Model",Build.MODEL);
         field(left,"SoC",Build.VERSION.SDK_INT>=31?Build.SOC_MODEL:"Unknown");
-        field(left,"MCU","Unverified");
+        field(left,"Installed MCU","Unknown");
         field(left,"Android build",Build.DISPLAY);
         root=field(left,"Root","Not checked");
         compat=field(left,"Compatibility","Not checked");
@@ -67,7 +67,7 @@ public final class MainActivity extends Screen {
         select=action(right,"Import original firmware",true,v->document(IMPORT,null));
         install=action(right,"Install community firmware",false,v->prepare(false));
         restore=action(right,"Restore original firmware",false,v->prepare(true));
-        text(right,"Locked until KR02 B and mobile recovery are verified.",13,AMBER);
+        text(right,"Writes locked. No verified bootloader exit without a transfer.",13,AMBER);
         LinearLayout session=card(page);
         if(backend.active() || backend.dryActive()) {
             page.removeView(session);
@@ -255,6 +255,8 @@ public final class MainActivity extends Screen {
         }
         LinearLayout body=box();
         text(body,"Test both sticks, buttons and LT / RT. Only if the range is wrong or a control fails, hold all four buttons together.",16,WHITE);
+        text(body,"Tap the guide to enlarge it.",14,ACCENT);
+        body.addView(new ButtonMap(this,false));
         LinearLayout keys=row(body);
         keys.setPadding(0,dp(12),0,dp(12));
         for(String name:new String[]{"LB","RB","D-pad Left","B"}) {
@@ -291,6 +293,10 @@ public final class MainActivity extends Screen {
         text(body,Backend.WARNING,16,AMBER);
         text(body,"If an operation is interrupted, reopen the same session and save its journal. Contact the maintainer and AYANEO before changing anything.",16,WHITE);
         text(body,"Stock restore requires a working controller and a known state. Vendor recovery is not guaranteed.",15,TEXT);
+        text(body,"Bootloader controls  /  Reference only",17,WHITE);
+        text(body,"Do not enter the bootloader. This build cannot safely return the controller to normal operation.",15,AMBER);
+        text(body,"Navigation is above the left stick. Tap the guide to enlarge it.",14,ACCENT);
+        body.addView(new ButtonMap(this,true));
         popup("Recovery guide",body,"Close",null,null);
     }
 
@@ -387,7 +393,7 @@ public final class MainActivity extends Screen {
     void about() {
         LinearLayout layout=box();
         text(layout,"KONKR MCU Flasher",20,WHITE);
-        text(layout,"v0.1.0-alpha  ·  Test build",15,ACCENT);
+        text(layout,"v0.1.0-alpha  ·  Diagnostic build",15,ACCENT);
         text(layout,"Community firmware v8.1 Alpha 6",15,WHITE);
         text(layout,"Independent controller diagnostics and local firmware preparation for Pocket FIT Elite. All features are free. No ads or telemetry.",16,TEXT);
         text(layout,"Physical writes are locked pending validation.",13,AMBER);

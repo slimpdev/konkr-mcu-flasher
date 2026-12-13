@@ -14,3 +14,7 @@
 ## Original firmware
 
 Vendor recovery previously worked on a single unit. Recovery cannot be guaranteed. Ask AYANEO for the appropriate procedure for the exact physical board and state. A stock restore is a separate operation for a working controller with a known state, using the original verified image, the stock-only engine and both confirmations. It is also locked in this build. No automatic rollback, reset, retry or reboot occurs. Android partition backups are not MCU backups.
+
+## Button identification only
+
+[View the firmware-mode diagram](../assets/firmware-mode.png). Navigation is above the left stick. The diagnostic build never issues a ready signal. Do not follow the entry steps.

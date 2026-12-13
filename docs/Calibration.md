@@ -8,3 +8,5 @@ Use **Test controller** during normal operation. Watch the two sticks, LT, RT, D
 4. Retest full travel and release. Confirm only if all controls actually respond. Recheck after sleep and on the next boot. Calibration was needed on the reference handheld, including after switching systems.
 
 For a managed transfer the saved session keeps the check pending across restarts. Closing the prompt does not confirm the controller. A saved log cannot unlock this prompt or confirm a transfer on this device.
+
+[Open the original controller guide](../assets/calibration.png). A brief vibration is the expected reset cue. Verify the result by retesting the full range.

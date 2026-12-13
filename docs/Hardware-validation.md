@@ -33,11 +33,23 @@ Start **Screen-off dry run** only with an idle controller and no other updater. 
 
 The first observer survived termination of the app and the UI recovered its ticket. Android reported Dozing. The original Asleep-only observer timed out. The revised observer reports Dozing separately after six consecutive screen-off samples and wake. A later physical run reached WAIT_SLEEP, WAIT_WAKE and DOZE_OBSERVED across app termination. The two Android power settings were unchanged. The result was persisted while the keyguard covered the app. The actual worker still requires Asleep. A screen rehearsal cannot establish bootloader readiness or prove that a transfer will survive process death.
 
-## Remaining gates
+## Diagnostic cutoff · 2026-12-14
 
-1. Review vendor command delivery and repeat diagnostic checks without firmware or transport access. Validate a genuine stock v8 archive and independently verify the backup.
-2. Establish independent evidence distinguishing physical KR02 B from AB and validate vendor recovery availability. Cached version numbers and filenames cannot provide that evidence. Confirm how the vendor updater releases the UART. Do not automatically force-stop OS services.
-3. Before any write-capable trial, use a separately reviewed receive-only build for a supervised no-write rehearsal. Verify screen-off timing, a reliable ready cue, keyguard and wake behavior, boot marker and authorization window. Prove that the detached process survives Activity recreation and app termination. Confirm zero transmitted bytes without authorization, including after timeout. Plan recovery with the maintainer before any bootloader entry.
-4. Exercise lost status, stale tickets, worker death, power loss before authorization, full storage, reboot tracking, completion after a manual controller check, restored power values and persistent reminders on the physical device. A disconnected UI must only reattach to the current session.
-5. Only after these gates pass, replace the unverified checks with measured evidence and review both targets. Obtain separate explicit permission before each physical operation. Avoid rewriting an already working Alpha 6 solely to demonstrate the UI.
-6. Require physical acceptance and separate publication approval before tagging. Keep firmware, private evidence and signing keys outside Git and CI artifacts.
+One Pocket FIT Elite on Android 16, build 01.00_20260409_private_user, USB power at 99%. The owner confirmed normal input after restoration. This was an isolated service test with the script extracted from the installed APK and verified against the local SHA-256. A maintainer launched the detached script through vendor xsu. The UI cannot invoke this test.
+
+| Point | Observation |
+|---|---|
+| Baseline | AYASettings 1.1.109 and GameWindow 1.5.103 running on user 0. Only GameWindow held ttyHS1. |
+| Pause | The desktop 0.13.0 order was used. Stop AYASettings, then GameWindow. No package was disabled. No vendor broadcast was sent. |
+| Display off | Six samples at least one second apart showed OFF, Dozing, both processes absent and no UART descriptor by path or character device 239,1. |
+| Ordinary wake | Both processes still absent and no owner sampled before restoration. No Navigation press, UART open, exclusive hold, receive helper or firmware transfer. |
+| Restore | Started NotificationService and the settings launcher. Both package flags and PIDs, the window key, AIDL and notification service records and sole GameWindow ownership were checked. The ticket closed. A later wake confirmed the input device and baseline again. |
+| UI | Both original 1920 × 1080 guides opened full screen on the console. No reset was performed. |
+
+The initial check produced early pipe-close warnings from display and power dumps after grep found the requested line. The final script drains both streams and checks producer failure. Mock tests cover a truncated display report, partial stop, respawn, competing ownership and unresolved recovery. The physical pause was not repeated. Samples cannot exclude a restart between observations or prove exclusive access during a transfer.
+
+## Release decision
+
+The desktop updater waits at least five seconds with the screen off. Its successful transcript shows 1,010 acknowledgments followed by quit and startup. The earlier capture ending at a boot marker contains no proof of a safe return without transmission. Starting Android services does not take the MCU out of its bootloader. A known non-writing exit is required before a supervised receive-only rehearsal. The Android worker still requires Asleep and display OFF. Dozing alone never authorizes entry.
+
+Both write paths stay disabled. Future acceptance requires a proven recovery procedure, a successful supervised receive-only rehearsal and separate owner authorization for each write. Verify the backed-up stock v8 first, then Alpha 6, including ordered acknowledgments, startup, power restoration, input and calibration on Android and Armada OS. Release signing and publication remain pending.

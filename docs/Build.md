@@ -47,4 +47,4 @@ The workflow uploads only the test APK and SHA256SUMS plus separate emulator scr
 
 ## Diagnostics
 
-The same build produces KONKR-RX-Diagnostics-0.1.0-alpha.apk and RX-SHA256SUMS. The diagnostic package dev.slimp.konkrrx can coexist with the main app. The Java sources in diagnostic/ replace the main Activity and backend. The APK audit rejects write helpers, root scripts and unexpected files. Run the synthetic layout tests with `python tests/layout.py`. Inspect private files offline with `python tools/flash_layout.py /private/package.zip --stock /private/stock.bin`. Do not upload private inputs or hardware reports.
+Only the main APK is built. Source for the earlier standalone receiver UI is retained for historical review. The APK audit checks both original PNG guides byte for byte. Run the synthetic layout tests with `python tests/layout.py` and the service lifecycle mocks with `python tests/services.py`. Never upload private inputs, device journals or signing material.

@@ -36,7 +36,11 @@ Echo and software flow control were off. The process verified TIOCEXCL and later
 
 The serial log gave a negative descriptor without an errno. Do not report a measured EBUSY or assume a privileged reopen is impossible. No second open was attempted by the operator. There was no vendor control broadcast, forced service stop, bootloader entry, calibration reset or firmware write.
 
-A new design must demonstrate a supported, cooperative way to keep the vendor reader suspended across wake and to restore it without a crash. A new PID, delayed reopen or successful manual controller test cannot turn this trial into a pass. Until this is resolved, do not perform an on-device receiver rehearsal.
+The earlier trial concluded that a new design must demonstrate a supported, cooperative way to keep the vendor reader suspended across wake and to restore it without a crash. A new PID, delayed reopen or successful manual controller test cannot turn this trial into a pass. Until this is resolved, do not perform an on-device receiver rehearsal.
+
+## Follow-up
+
+The [supervised service test](Hardware-validation.md) stopped both packages temporarily with no open descriptor held by the test. The retired exclusive wake procedure must never be repeated. Diagnostic users should leave service management to Android.
 
 ## Future receive-only rehearsal
 
