@@ -49,11 +49,15 @@ assert shell("getprop", "ro.kernel.qemu") == "1"
 adb("root")
 adb("wait-for-device")
 shell("setprop","persist.sys.locale","ru-RU")
-shell("stop")
-shell("start")
-for _ in range(60):
+# Wait for the framework to finish booting before installing or launching.
+adb("reboot")
+time.sleep(4)
+adb("wait-for-device")
+for _ in range(120):
     time.sleep(1)
     try:
+        if shell("getprop","sys.boot_completed")!="1":
+            continue
         config=shell("am","get-config")
         if "ru-rRU" in config or "ru-RU" in config:
             break

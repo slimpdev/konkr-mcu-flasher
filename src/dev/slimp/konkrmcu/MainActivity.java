@@ -29,7 +29,7 @@ public final class MainActivity extends Screen {
         // Keep a hands-on diagnostic session visible while the app is in front.
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         LinearLayout header=row(page);
-        header.setPadding(dp(6),dp(6),dp(6),dp(10));
+        header.setPadding(dp(6),0,dp(6),dp(4));
         ImageView mark=new ImageView(this);
         mark.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
         header.addView(mark,dp(46),dp(46));
@@ -62,12 +62,12 @@ public final class MainActivity extends Screen {
         LinearLayout version=row(right);
         badge(version,"Alpha 6");
         text(version,"   SPI stability fix",15,WHITE).setTypeface(MEDIUM);
-        text(right,"Limits the SPI busy wait to address false RT inputs. Tested on one Pocket FIT Elite.",16,TEXT);
+        text(right,"Limits SPI busy waits to reduce false RT inputs. Tested on one Elite.",16,TEXT);
         firmware=text(right,"",13,TEXT);
         select=action(right,"Import original firmware",true,v->document(IMPORT,null));
         install=action(right,"Install community firmware",false,v->prepare(false));
         restore=action(right,"Restore original firmware",false,v->prepare(true));
-        text(right,"Installation and restore are locked until KR02 B and the mobile procedure are verified.",13,AMBER);
+        text(right,"Locked until KR02 B and mobile recovery are verified.",13,AMBER);
         LinearLayout session=card(page);
         if(backend.active() || backend.dryActive()) {
             page.removeView(session);
@@ -79,6 +79,8 @@ public final class MainActivity extends Screen {
         stretch(summary);
         summary.setGravity(Gravity.END);
         progress=text(session,b==null?"Check compatibility or import your original stock v8 file.":b.getString("message","No operation in progress."),15,TEXT);
+        if(b==null && !backend.dryResult().isEmpty() && !backend.active())
+            progress.setText(dryMessage(backend.dryResult()));
         details=action(session,"View check results",false,v->results());
         bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         bar.setMax(1010);
@@ -294,6 +296,7 @@ public final class MainActivity extends Screen {
         switch(state) {
             case "WAIT_SLEEP": return "Dry run only. Let the screen sleep for at least 8 seconds, then wake it normally. Do not use any controller shortcut.";
             case "WAIT_WAKE": return "Sleep observed. Waiting for normal wake.";
+            case "DOZE_OBSERVED": return "Dozing and wake observed. Deep sleep was not verified. No UART access or bootloader entry.";
             case "OBSERVED": return "Sleep and wake observed by the detached worker. No UART access. Bootloader entry remains untested.";
             case "INCOMPLETE": return "Dry run incomplete. No bootloader or firmware action was requested.";
             default: return "Waiting for dry-run status. Do not enter the bootloader.";
@@ -327,6 +330,8 @@ public final class MainActivity extends Screen {
         work(()->{
             if(request==IMPORT) {
                 backend.save(StockImport.read(getContentResolver().openInputStream(uri)));
+                backend.diagnostics=new Diagnostics();
+                backend.checks=new Session.Checks();
                 return "Original saved. Alpha 6 verified locally. MCU unchanged.";
             }
             if(request==REVIEW) {

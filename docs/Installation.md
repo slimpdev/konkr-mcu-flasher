@@ -6,10 +6,10 @@
 | Platform | SM8750P, sun, arm64-v8a | Checked before the vendor probe |
 | Android build | 01.00_20260409_private_user | Other builds blocked |
 | Controller | Working 4001:0428, physical KR02 B | Hardware revision unverified |
-| Root | Vendor xsu, uid 0, u:r:xsud:s0 | APK access unverified |
-| UART | /dev/ttyHS1, free, exclusive, matching termios | No physical APK test |
-| Power | USB or AC, at least 60%, confirmed awake before authorization | Tested with mocks |
-| Recovery | Verified vendor path and original stock v8 | Pending on target |
+| Root | Vendor xsu, uid 0, u:r:xsud:s0 | Verified from the APK on one Elite |
+| UART | /dev/ttyHS1, free, exclusive, matching termios | Busy on the reference unit. Exclusive access unverified |
+| Power | USB or AC, at least 60%, confirmed awake before authorization | USB and charge detected. Guard tested with mocks |
+| Recovery | Verified vendor path and original stock v8 | Stock verified. Vendor recovery pending |
 | Prior session | Resolved ticket, no concurrent updater | Required |
 | Mobile bootloader sequence | Verified with the screen off and no writes | Pending |
 

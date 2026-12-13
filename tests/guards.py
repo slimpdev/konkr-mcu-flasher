@@ -47,3 +47,25 @@ if restore system screen_off_timeout unknown; then exit 6; fi
 '''
 subprocess.run(["sh", "-c", script], check=True)
 print("PASS power, sleep, saved settings and hardware interlock")
+
+
+# Exercise the exact detached observer body with deterministic wakefulness and no device.
+import tempfile
+observer = Path("assets/rehearsal.sh").read_text()
+for forbidden in ("/dev/tty", "input.bin", "engine", "settings put", "settings delete", "reboot", "authorize"):
+    assert forbidden not in observer
+worker = observer.split("toybox setsid /system/bin/sh -c '", 1)[1].split("' </dev/null", 1)[0]
+for mode, expected in (("Asleep", "OBSERVED"), ("Dozing", "DOZE_OBSERVED"), ("Unknown", "INCOMPLETE")):
+    with tempfile.TemporaryDirectory() as temp:
+        mock = '''
+sleep() { :; }
+dumpsys() {
+    if [ "$count" -lt 7 ]; then echo "mWakefulness=MODE"; else echo "mWakefulness=Awake"; fi
+}
+'''.replace("MODE", mode)
+        subprocess.run(["sh", "-c", mock + worker], cwd=temp, check=True, timeout=10)
+        assert (Path(temp)/"state").read_text().strip() == expected
+        events=(Path(temp)/"events").read_text().splitlines()
+        assert events[0]=="WAIT_SLEEP" and events[-1]==expected
+        assert ("WAIT_WAKE" in events)==(mode!="Unknown")
+print("PASS detached screen observer, Dozing vs Asleep and incomplete observations")

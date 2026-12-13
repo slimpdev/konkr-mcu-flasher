@@ -4,7 +4,7 @@
 
 This unofficial Android app prepares the v8.1 Alpha 6 SPI stability fix for the KONKR Pocket FIT Elite with a KR02 B controller. The two-byte change runs inside the controller. It applies no Android input filter and could affect controller behavior under both Android and Linux. The existing [Input Fix](https://github.com/slimpdev/konkr-pocket-fit-input-fix) is a separate project with different risks.
 
-**A failed MCU write can disable the controller.** The previous desktop workflow was tried on one handheld. The Android workflow has no physical validation. Do not enter the bootloader for this test build.
+**A failed MCU write can disable the controller.** The previous desktop workflow was tried on one handheld. [On-device diagnostics](docs/Hardware-validation.md) worked on one Elite. Physical installation and recovery through Android remain untested. Do not enter the bootloader for this test build.
 
 ## Project structure
 
@@ -28,6 +28,14 @@ Build from source using the [build guide](docs/Build.md) or select a successful 
 
 See [Recovery](docs/Recovery.md), [FAQ](docs/FAQ.md), [Technical research](docs/Research.md), [Build and test](docs/Build.md), [Security](SECURITY.md), [Changelog](CHANGELOG.md) and [release gates](docs/Hardware-validation.md).
 
+## What the test build can verify
+
+The home screen shows separate results for device checks, vendor root, the private helper, UART ownership, firmware and power. **Not checked** means evidence is missing. **Action required** identifies a step you can take. A busy UART blocks installation even when root access passes.
+
+The controller test shows raw stick position, trigger travel and RT peak. Start with both triggers released. Follow the prompts through a right-stick sweep, full travel, button presses and release. A quiet RT alone cannot enable confirmation.
+
+**Screen-off dry run** observes Android sleep and wake events in a separate process. It cannot access the MCU transport. Dozing and full sleep have different results. Neither unlocks an update.
+
 ## Support Development
 
 **Enjoying KONKR MCU Flasher?**
@@ -36,4 +44,4 @@ This project is free and open source, developed independently for the KONKR comm
 
 Support is entirely voluntary. Every feature and firmware operation is free. There are no ads, trackers, payment SDKs or donation prompts. The optional **Support development** link stays hidden on the home screen and in About until the author supplies a verified HTTPS address in [Config.java](src/dev/slimp/konkrmcu/Config.java). It opens outside the app.
 
-The [MIT license](LICENSE) covers project code. No vendor firmware distribution rights are implied.
+The [MIT license](LICENSE) covers project code. The bundled [Roboto Mono](https://github.com/googlefonts/RobotoMono/tree/7bf0b33178844cc7d0c9915b746ece1be7f46bea) uses the [SIL Open Font License](assets/OFL.txt). No vendor firmware distribution rights are implied.

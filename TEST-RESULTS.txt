@@ -15,10 +15,19 @@ PASS Linux PTY with private Alpha 6 and stock v8 images and a synthetic Alpha 6 
 PASS Shell power guards and settings restore with mock services.
 PASS Local APK compiled with SDK 35. Test signature v2/v3 and APK content allowlist verified.
 
-PASS Android API 35 x86_64 emulator (CI), install, blocked actions, rotation, sleep,
-     controller test screen without hardware, cold restart. No live transfer during these checks.
+PASS 18 UI evidence checks for diagnostic states, incomplete or disconnected input,
+     session restrictions, trigger endpoints, release and a nonzero RT sweep sample.
+PASS Mock screen observer with separate full sleep, doze and timeout outcomes.
 
-Pending on real hardware: APK xsu context, helper staging and execution, physical B vs AB
-identification, vendor recovery, screen-off protocol, UI lifecycle during a detached operation,
-controller readings, complete installation, calibration persistence and stock restore.
-No Flash readback or public release.
+Reference Elite, Android 16, diagnostics only
+PASS APK xsu identity, SELinux context, private directory, journal, empty-input ARM64 rejection.
+PASS Stock v8 raw and local ZIP fixture, rejection of a different image, exact comparison
+     of both exported images with private references. Official v8 ZIP still needed.
+PASS Physical controller test, full travel, release, quiet right-stick sweep, reset and export.
+PARTIAL Screen observer survived app termination. The device reported Dozing.
+BLOCKED UART busy, physical B vs AB unresolved, vendor recovery unverified.
+UNTESTED Bootloader, on-device transfer, post-write reminder through a physical reboot,
+         stock restore and MCU Flash readback. No public APK release.
+
+See docs/Hardware-validation.md for the scope of each observation.
+See the MCU Android run for each revision's emulator checks and screenshots.

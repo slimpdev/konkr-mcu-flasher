@@ -46,7 +46,7 @@ abstract class Screen extends Activity {
         });
         page=box();
         int gutter=dp(wide?18:10);
-        page.setPadding(gutter,dp(10),gutter,dp(24));
+        page.setPadding(gutter,dp(6),gutter,dp(24));
         root.addView(page);
         setContentView(root);
     }
@@ -60,6 +60,7 @@ abstract class Screen extends Activity {
         LinearLayout r=box();
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setBaselineAligned(false);
         parent.addView(r,-1,-2);
         return r;
     }

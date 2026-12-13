@@ -2,6 +2,9 @@
 
 ## v0.1.0-alpha · unreleased
 
+- Adaptive dark home screen, structured compatibility results, consistent dialogs, a custom launcher icon and English text across system locales.
+- Live stick and trigger indicators, separate right-stick sweep evidence and a confirmation gate that checks connection, full input coverage and session state.
+- Read-only APK diagnostics on the reference Elite and a detached screen-only rehearsal that distinguishes Android Dozing from Asleep.
 - Standalone MIT project with independent MCU firmware v8.1 Alpha 6 and app versions.
 - English-only test APK with separate Android package, compatibility diagnostics and optional browser support link disabled by default.
 - Private original storage, bounded raw or ZIP import, exact two-byte patch and verified exports.

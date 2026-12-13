@@ -36,6 +36,10 @@ python tests/pty_host.py --stock /private/dfu_update_b_kr02.bin
 
 The private run compares the candidate byte for byte, validates a previous real log and injects faults into both ARM64 engines. It never reads MCU Flash.
 
+## Android UI checks
+
+Run tests/android_smoke.py only on a disposable Android 35 x86_64 emulator. It uses adb -e, verifies the emulator property, changes the virtual device locale to Russian and reboots the emulator. It checks English labels, layout rotation, locked actions, controller disconnection, sleep and a cold launch. Screenshots stay in build/.
+
 ## Distribution
 
 The workflow uploads only the test APK and SHA256SUMS plus separate emulator screenshots. Each clean build creates a disposable test key. These APKs are unsuitable for public releases. Firmware v8.1 Alpha 6 is versioned independently. The first planned app tag is `v0.1.0-alpha`. Use a separate persistent release key held outside Git in a protected signing environment, verify its certificate, regenerate SHA256SUMS after signing and require explicit maintainer approval. No publishing job is configured.

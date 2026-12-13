@@ -211,8 +211,8 @@ final class Backend {
         }
         if(!key.matches("[0-9a-f]{32}")) throw new IOException();
         String result=observe(start?"start":"status",key);
-        if(!result.matches("STARTING|WAIT_SLEEP|WAIT_WAKE|OBSERVED|INCOMPLETE")) throw new IOException();
-        if(result.equals("OBSERVED") || result.equals("INCOMPLETE"))
+        if(!result.matches("STARTING|WAIT_SLEEP|WAIT_WAKE|OBSERVED|DOZE_OBSERVED|INCOMPLETE")) throw new IOException();
+        if(result.equals("OBSERVED") || result.equals("DOZE_OBSERVED") || result.equals("INCOMPLETE"))
             ticket.edit().remove("dry").putString("dryResult",result).commit();
         return result;
     }
