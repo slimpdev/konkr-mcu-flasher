@@ -31,7 +31,9 @@ jobs:
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Java tests, both ARM64 engines, test APK, signature and firmware audit
         run: |
+          bash -n assets/bridge.sh
           bash -n assets/session.sh
+          python tests/receive.py
           bash -n assets/rehearsal.sh
           python tests/project.py
           python build.py

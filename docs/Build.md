@@ -15,6 +15,7 @@ On Linux also run the mock Android services and PTY tests with a host C compiler
 
 ```sh
 python tests/guards.py
+python tests/receive.py
 python tests/pty_host.py
 python tests/pty_host.py --stock
 (cd build && sha256sum -c SHA256SUMS)

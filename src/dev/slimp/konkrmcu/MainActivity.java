@@ -296,6 +296,9 @@ public final class MainActivity extends Screen {
 
     String dryMessage(String state) {
         switch(state) {
+            case "RX_LISTENING": return "Receive only. Waiting for the controller. No write permission.";
+            case "RX_MARKER": return "Boot marker observed. No commands sent. Keep power connected and follow the agreed recovery plan.";
+            case "RX_INCONCLUSIVE": return "Receive test inconclusive. Keep power connected. Do not retry or reboot.";
             case "WAIT_SLEEP": return "Dry run only. Let the screen sleep for at least 8 seconds, then wake it normally. Do not use any controller shortcut.";
             case "WAIT_WAKE": return "Sleep observed. Waiting for normal wake.";
             case "DOZE_OBSERVED": return "Dozing and wake observed. Deep sleep was not verified. No UART access or bootloader entry.";

@@ -53,8 +53,9 @@ print("PASS power, sleep, saved settings and hardware interlock")
 import tempfile
 observer = Path("assets/rehearsal.sh").read_text()
 for forbidden in ("/dev/tty", "input.bin", "engine", "settings put", "settings delete", "reboot", "authorize"):
-    assert forbidden not in observer
-worker = observer.split("toybox setsid /system/bin/sh -c '", 1)[1].split("' </dev/null", 1)[0]
+    assert forbidden not in observer.split("  start)",1)[1]
+assert "receive_approved() { return 1; }" in observer
+worker = observer.split("  start)",1)[1].split("toybox setsid /system/bin/sh -c '", 1)[1].split("' </dev/null", 1)[0]
 for mode, expected in (("Asleep", "OBSERVED"), ("Dozing", "DOZE_OBSERVED"), ("Unknown", "INCOMPLETE")):
     with tempfile.TemporaryDirectory() as temp:
         mock = '''
@@ -69,3 +70,30 @@ dumpsys() {
         assert events[0]=="WAIT_SLEEP" and events[-1]==expected
         assert ("WAIT_WAKE" in events)==(mode!="Unknown")
 print("PASS detached screen observer, Dozing vs Asleep and incomplete observations")
+
+# Exercise file checks on synthetic fixtures without executing Android commands.
+import hashlib
+bridge = Path("assets/bridge.sh").read_text()
+check = bridge[bridge.index("check() {"):bridge.index("unzip -p")]
+with tempfile.TemporaryDirectory() as temp:
+    item=Path(temp)/"payload"
+    item.write_bytes(b"fixture")
+    item.chmod(0o600)
+    digest=hashlib.sha256(item.read_bytes()).hexdigest()
+    runner=check.replace("0:600:1",str(item.stat().st_uid)+":600:1")+'check "$1" "$2"'
+    def valid(p):
+        return subprocess.run(["sh","-c",runner,"check",str(p),digest]).returncode==0
+    assert valid(item)
+    link=item.with_name("substitute")
+    link.symlink_to(item)
+    assert not valid(link)
+    link.unlink()
+    link.hardlink_to(item)
+    assert not valid(item)
+    link.unlink()
+    item.chmod(0o644)
+    assert not valid(item)
+    item.chmod(0o600)
+    item.write_bytes(b"changed")
+    assert not valid(item)
+print("PASS staging digest, permissions, hard link and symlink rejection")

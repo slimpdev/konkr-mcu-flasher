@@ -36,6 +36,10 @@ The controller test shows raw stick position, trigger travel and RT peak. Start 
 
 **Screen-off dry run** observes Android sleep and wake events in a separate process. It cannot access the MCU transport. Dozing and full sleep have different results. Neither unlocks an update.
 
+## Transport investigation
+
+[Vendor behavior, root staging, safety review and proposed receive-only rehearsal](docs/Transport-review.md). Compatibility checks use random files to test both staging paths. The receive-only instrument has no enabled hardware launch route.
+
 ## Support Development
 
 **Enjoying KONKR MCU Flasher?**

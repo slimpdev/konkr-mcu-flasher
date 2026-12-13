@@ -24,6 +24,13 @@ public final class UiTest {
         test(Diagnostics.observed(true,true)==PASS);
         test(Diagnostics.action(true,false)==ACTION);
         test(Diagnostics.action(false,true)==UNKNOWN);
+        try {
+            test(ExitFrame.unwrap("OK\nEND_abc=0\n","abc").equals("OK\n"));
+        } catch(java.io.IOException e) { throw new AssertionError(e); }
+        for(String bad:new String[]{"OK","OK\nEND_abc=1\n","OK\nEND_old=0\n","OK\nEND_abc=0\nmore","OK\nEND_abc=0\nEND_abc=0\n"}) {
+            try { ExitFrame.unwrap(bad,"abc"); throw new AssertionError(); }
+            catch(java.io.IOException expected) { test(true); }
+        }
         PadTest p=setup();
         test(!p.pending(false,true).isEmpty());
         test(!p.pending(true,true).isEmpty());

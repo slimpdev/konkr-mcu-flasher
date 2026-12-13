@@ -10,6 +10,34 @@ base=/data/local/konkr-mcu
 echo "$2" | grep -Eq '^[0-9a-f]{32}$' || exit 4
 dir="$base/dry-$2"
 case "$1" in
+  receive)
+    # No UI launch route. The release interlock is unconditional for this build.
+    receive_approved() { return 1; }
+    receive_approved || exit 20
+    [ "$3" = receive ] || exit 21
+    mkdir "$dir"
+    cd "$dir"
+    cat "$4/helper" > receive
+    [ "$(sha256sum receive | cut -c1-64)" = "$5" ] || exit 21
+    [ "$(stat -c %u:%a:%h receive)" = 0:600:1 ] || exit 22
+    chmod 700 receive
+    echo STARTING > state
+    toybox setsid /system/bin/sh -c '
+        set -eu
+        trap "" HUP
+        echo "$$" > pid
+        echo RX_INCONCLUSIVE > next
+        if [ ! -e ../active ] && lsof > owners 2>/dev/null &&
+           grep -q PID owners && ! grep -Fq /dev/ttyHS1 owners; then
+            echo RX_LISTENING > state
+            if ./receive > events && grep -qx "BOOT_MARKER VERIFIED" events &&
+               grep -qx "UART_TX_BYTES 0" events; then
+                echo RX_MARKER > next
+            fi
+        fi
+        mv next state
+    ' </dev/null >worker.log 2>&1 &
+    echo STARTING ;;
   start)
     mkdir "$dir"
     cd "$dir"
@@ -57,8 +85,8 @@ case "$1" in
     cd "$dir"
     state=$(cat state)
     case "$state" in
-      WAIT_SLEEP|WAIT_WAKE) kill -0 "$(cat pid)" 2>/dev/null || exit 5 ;;
-      OBSERVED|DOZE_OBSERVED|INCOMPLETE|STARTING) ;;
+      RX_LISTENING|WAIT_SLEEP|WAIT_WAKE) kill -0 "$(cat pid)" 2>/dev/null || exit 5 ;;
+      RX_MARKER|RX_INCONCLUSIVE|OBSERVED|DOZE_OBSERVED|INCOMPLETE|STARTING) ;;
       *) exit 6 ;;
     esac
     echo "$state" ;;

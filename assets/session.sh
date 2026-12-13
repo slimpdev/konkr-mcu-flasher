@@ -65,6 +65,11 @@ case "$verb" in
     [ "$(cat "$dir/closed/ticket")" = "$token $target" ] || exit 7
     cat "$dir/run.log"
     exit 0 ;;
+  fixture)
+    [ ! -e "$base/active" ] && [ -f "$4/data" ] && [ "$(stat -c %s "$4/data")" = 58568 ] || exit 19
+    verify "$4/helper" "$5"
+    echo STAGED
+    exit 0 ;;
   probe)
     if [ ! -e "$base/active" ]; then echo IDLE; else echo ACTIVE; fi
     if [ -c /dev/ttyHS1 ]; then echo UART; else echo UART_MISSING; fi
@@ -74,7 +79,7 @@ case "$verb" in
     mkdir "$dir"
     cd "$dir"
     echo DIRECTORY
-    unzip -p "$4" assets/alpha6 > engine
+    cat "$4/helper" > engine
     verify engine "$5"
     chmod 700 engine
     rc=0
@@ -87,42 +92,60 @@ case "$verb" in
     exit 0 ;;
   prepare)
     hardware_ready && power && uart_free || exit 6
+    [ ! -e "$dir" ] && [ ! -L "$dir" ] || exit 6
     mkdir "$base/active"
     printf '%s %s\n' "$token" "$target" > "$base/active/ticket"
     mkdir "$dir"
     cd "$dir"
-    base64 -d > engine <<'HELPER'
-@HELPER@
-HELPER
-    base64 -d > input.bin <<'IMAGE'
-@IMAGE@
-IMAGE
-    base64 -d > worker.sh <<'WORKER'
-@WORKER@
-WORKER
-    verify engine '@ELF_SHA@'
-    verify worker.sh '@WORKER_SHA@'
+    cat "$4/helper" > engine
+    cat "$4/data" > input.bin
+    cat "$4/task" > worker.sh
+    verify engine "$5"
+    verify worker.sh "$6"
+    printf '%s\n' "$5" > engine.sha
+    printf '%s\n' "$6" > worker.sha
     verify input.bin "$hash"
     chmod 700 engine
     settings get global stay_on_while_plugged_in > stay
     settings get system screen_off_timeout > timeout
     for f in stay timeout; do grep -Eq '^(null|[0-9]+)$' "$f"; done
     sync
+    # Only the pre-launch owner may roll back a partial settings change.
+    undo_before_launch() {
+        restore global stay_on_while_plugged_in "$(cat stay)" || :
+        restore system screen_off_timeout "$(cat timeout)" || :
+        echo PREPARE_FAILED > state
+    }
+    trap undo_before_launch EXIT
     settings put global stay_on_while_plugged_in 7
     settings put system screen_off_timeout 600000
     awake
     echo PREPARING > state
+    trap - EXIT
     toybox setsid /system/bin/sh "$dir/worker.sh" worker "$token" "$target" </dev/null >worker.log 2>&1 &
+    for tick in 1 2 3 4 5; do
+        if [ -s birth ] && kill -0 "$(cat pid)" 2>/dev/null; then break; fi
+        sleep 1
+    done
+    [ -s birth ] && kill -0 "$(cat pid)" 2>/dev/null || exit 8
     echo STARTED
     exit 0 ;;
 esac
 [ "$(cat "$base/active/ticket")" = "$token $target" ] || exit 7
+[ ! -L "$dir" ] && [ "$(stat -c %u:%a "$dir")" = 0:700 ] || exit 7
 cd "$dir"
 case "$verb" in
   worker)
     trap '' HUP
     [ "$(cat state)" = PREPARING ] && mkdir started || exit 8
     echo "$$" > pid
+    cut -d" " -f22 /proc/$$/stat > birth
+    before_engine_failure() {
+        echo PREPARE_FAILED > state
+        restore global stay_on_while_plugged_in "$(cat stay)" || :
+        restore system screen_off_timeout "$(cat timeout)" || :
+    }
+    trap before_engine_failure EXIT
     # Candidate sequence only. A no-write console trial is required first.
     attempts=30
     until dumpsys power | grep -Eq '^[[:space:]]*mWakefulness=Asleep[[:space:]]*$'; do
@@ -137,6 +160,12 @@ case "$verb" in
     done
     hardware_ready && power && uart_free && [ ! -e arm ] || exit 11
     verify input.bin "$hash"
+    verify engine "$(cat engine.sha)"
+    verify worker.sh "$(cat worker.sha)"
+    [ "$(stat -c %u:%a:%h engine)" = 0:700:1 ] &&
+    [ "$(stat -c %u:%a:%h input.bin)" = 0:600:1 ] &&
+    [ "$(stat -c %u:%a:%h worker.sh)" = 0:600:1 ] || exit 11
+    trap - EXIT
     echo RUNNING > state
     rc=0
     ./engine <input.bin >run.log 2>&1 || rc=$?
@@ -153,6 +182,7 @@ case "$verb" in
         echo "FINISHED $(cat exit_code) $free" ;;
       RUNNING|PREPARING)
         [ -f pid ] && kill -0 "$(cat pid)" 2>/dev/null || exit 12
+        [ "$(cut -d" " -f22 /proc/$(cat pid)/stat)" = "$(cat birth)" ] || exit 12
         echo "$state" ;;
       *) exit 13 ;;
     esac
@@ -160,11 +190,14 @@ case "$verb" in
   authorize)
     hardware_ready && power && awake || exit 14
     [ "$(cat state)" = RUNNING ] && [ ! -e arm ] || exit 15
+    [ -s birth ] && [ "$(cut -d" " -f22 /proc/$(cat pid)/stat)" = "$(cat birth)" ] || exit 15
     [ "$(tail -n 1 run.log)" = WAIT_ARM ] && grep -qx 'BOOT_MARKER VERIFIED' run.log || exit 16
+    mkdir authorization-used
     (set -C; : > arm)
     echo AUTHORIZED ;;
   complete)
     [ "$(cat state)" = FINISHED ] && [ "$(cat exit_code)" = 0 ] && uart_free || exit 17
+    [ ! -e closed ] && [ -d authorization-used ] || exit 17
     restore global stay_on_while_plugged_in "$(cat stay)"
     restore system screen_off_timeout "$(cat timeout)"
     mv "$base/active" "$dir/closed"

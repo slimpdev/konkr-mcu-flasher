@@ -19,7 +19,7 @@ One Pocket FIT Elite running Android 16, build 01.00_20260409_private_user, was 
 | Backup | Private original retained across app restart and update. Both 58,568-byte exports matched their private references byte for byte | No MCU readback |
 | Recovery | No recovery attempted | A vendor procedure for this physical board remains necessary |
 
-The vendor xsu on this build joined command arguments, discarded standard input and could hide command failures. The probe and screen observer use fixed scripts from the installed APK and require explicit return markers. The disabled transfer path still relies on standard input. Its command and data delivery need separate implementation and review before any live trial.
+The [transport review](Transport-review.md) details the verified staging bridge, vendor selection logic and observed port lifecycle. Actual transfers remain locked.
 
 ## Controller evidence
 

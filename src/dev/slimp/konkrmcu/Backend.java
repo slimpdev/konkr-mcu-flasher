@@ -4,7 +4,6 @@ import android.content.*;
 import android.os.*;
 import android.provider.Settings;
 import android.util.AtomicFile;
-import android.util.Base64;
 import android.view.InputDevice;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -22,7 +21,7 @@ final class Backend {
     private static final String BUILD="01.00_20260409_private_user";
     static final String WARNING="Keep power connected. Do not press Power, retry, reboot or reset the controller.";
     Diagnostics diagnostics=new Diagnostics();
-    String lastMessage="";
+    String lastMessage="",stageStep="";
     Session.Checks checks=new Session.Checks();
 
     Backend(Context context) {
@@ -80,15 +79,11 @@ final class Backend {
         return null;
     }
 
-    private static String exec(byte[] input,String... args) throws Exception {
+    private static String exec(String... args) throws Exception {
         java.lang.Process p=new ProcessBuilder(args).redirectErrorStream(true).start();
         FutureTask<byte[]> output=new FutureTask<>(()->read(p.getInputStream(),256*1024));
-        FutureTask<Void> writer=new FutureTask<>(()->{
-            try(OutputStream s=p.getOutputStream()) { if(input!=null) s.write(input); }
-            return null;
-        });
+        p.getOutputStream().close();
         new Thread(output).start();
-        new Thread(writer).start();
         try {
             if(!p.waitFor(15,TimeUnit.SECONDS) || p.exitValue()!=0) throw new IOException();
             byte[] bytes=output.get(2,TimeUnit.SECONDS);
@@ -97,45 +92,76 @@ final class Backend {
     }
 
     private static String id() { return UUID.randomUUID().toString().replace("-",""); }
-    private static String encode(byte[] bytes) { return Base64.encodeToString(bytes,Base64.NO_WRAP); }
     private byte[] asset(String name) throws IOException { return read(app.getAssets().open(name),131072); }
-    // This vendor xsu joins arguments into a shell command, drops stdin and may
-    // return 0 after a command error. Only read fixed scripts from the installed APK.
+
+    // xsu joins argv, discards stdin and can report success on failure.
+    // Only fixed verbs, platform-owned paths, hex digests and fresh tickets enter the shell.
     private String observe(String verb,String key) throws Exception {
-        if(!platform() || !key.matches("[0-9a-f]{32}")) throw new IOException();
-        String path=app.getApplicationInfo().sourceDir;
-        if(!path.matches("/data/app/[A-Za-z0-9_~+=./-]+/base\\.apk") || path.contains("..")) throw new IOException();
-        String args;
-        if(verb.equals("probe")) args="session.sh probe "+key+" alpha6 "+path+" "+FirmwarePatch.sha256(asset("alpha6"));
-        else if(verb.equals("start") || verb.equals("status")) args="rehearsal.sh "+verb+" "+key;
-        else throw new IOException();
-        String[] parts=args.split(" ",2);
-        String cmd="unzip -p "+path+" assets/"+parts[0]+" | /system/bin/sh -s -- "+parts[1]+"; echo PROBE_EXIT=$?";
-        String out=exec(null,XSU,"/system/bin/sh","-c","'"+cmd+"'").replace("\r","").trim();
-        if(!out.endsWith("\nPROBE_EXIT=0")) throw new IOException();
-        return out.substring(0,out.lastIndexOf('\n'));
+        return command(verb,key,false);
     }
 
     private String command(String verb,String key,boolean restore) throws Exception {
-        if(!platform() || !key.matches("[0-9a-f]{32}")) throw new IOException();
-        String target=restore ? "stock" : "alpha6";
-        byte[] worker=asset("session.sh");
-        String script=new String(worker,StandardCharsets.UTF_8);
-        if(verb.equals("probe")) return observe(verb,key);
-        if(verb.equals("prepare")) {
-            byte[] helper=asset(target);
-            script=script.replace("@HELPER@",encode(helper)).replace("@ELF_SHA@",FirmwarePatch.sha256(helper));
+        if(!platform() || !key.matches("[0-9a-f]{32}") ||
+            !verb.matches("probe|prepare|status|authorize|complete|archive|start|screen|fixture")) throw new IOException();
+        String apk=app.getApplicationInfo().sourceDir;
+        if(!apk.matches("/data/app/[A-Za-z0-9_~+=./-]+/base\\.apk") || apk.contains("..")) throw new IOException();
+        boolean screen=verb.equals("start") || verb.equals("screen");
+        boolean fixture=verb.equals("fixture");
+        String script=screen?"rehearsal.sh":"session.sh";
+        String target=restore?"stock":"alpha6";
+        String nonce=id();
+        File file=null;
+        String extra="";
+        try {
+            if(fixture || verb.equals("prepare")) {
+                byte[] data;
+                if(fixture) {
+                    data=new byte[FirmwarePatch.SIZE];
+                    new java.security.SecureRandom().nextBytes(data);
+                } else data=image(restore);
+                stageStep="Create temporary file";
+                file=new File(app.getNoBackupFilesDir(),"stage-"+nonce);
+                String path=file.getAbsolutePath();
+                if(!path.matches("/data/user/0/dev\\.slimp\\.konkrmcu/no_backup/stage-[a-f0-9]{32}") ||
+                   !file.createNewFile()) throw new IOException();
+                stageStep="Protect temporary file";
+                android.system.Os.chmod(path,0600);
+                try(FileOutputStream out=new FileOutputStream(file)) {
+                    out.write(data);
+                    out.getFD().sync();
+                }
+                stageStep="Verify transfer";
+                extra=" "+android.os.Process.myUid()+" "+FirmwarePatch.sha256(data);
+            }
+            boolean helper=file!=null || verb.equals("probe");
+            String elf=helper?FirmwarePatch.sha256(asset(target)):"-";
+            String cmd="(set -eu; umask 077; export PATH=/system/bin; "+
+                "test $(id -u) = 0; test $(id -Z) = u:r:xsud:s0; "+
+                "b=/data/local/konkr-mcu; if [ ! -e $b ]; then mkdir -m 700 $b; fi; "+
+                "test ! -L $b; test $(stat -c %u:%a $b) = 0:700; "+
+                "d=$b/call-"+nonce+"; mkdir $d; cd $d; "+
+                "trap \"rm -f bridge task helper data; rmdir $d\" EXIT; "+
+                "p="+apk+"; unzip -p $p assets/bridge.sh >bridge; "+
+                "test $(stat -c %u:%a:%h bridge) = 0:600:1; "+
+                "test $(sha256sum bridge | cut -c1-64) = "+FirmwarePatch.sha256(asset("bridge.sh"))+"; "+
+                "sh bridge $p "+script+" "+FirmwarePatch.sha256(asset(script))+" "+
+                (verb.equals("screen")?"status":verb)+" "+key+" "+target+" "+elf+extra+
+                "; ); rc=$?; echo END_"+nonce+"=$rc";
+            if(cmd.length()>1200) throw new IOException();
+            String out=exec(XSU,"/system/bin/sh","-c","'"+cmd+"'").replace("\r","");
+            String payload=ExitFrame.unwrap(out,nonce);
+            return screen || fixture ? payload.trim() : payload;
+        } finally {
+            if(file!=null && file.exists() && !file.delete()) throw new IOException();
         }
-        if(verb.equals("prepare")) script=script.replace("@IMAGE@",encode(image(restore)))
-            .replace("@WORKER@",encode(worker)).replace("@WORKER_SHA@",FirmwarePatch.sha256(worker));
-        return exec(script.getBytes(StandardCharsets.UTF_8),XSU,"/system/bin/sh","-s","--",verb,key,target);
     }
 
     Session.Checks check() {
         Session.Checks c=new Session.Checks();
         Diagnostics d=new Diagnostics();
+        stageStep="";
         String board="";
-        try { board=exec(null,"/system/bin/getprop","ro.board.platform").trim(); }
+        try { board=exec("/system/bin/getprop","ro.board.platform").trim(); }
         catch(Exception ignored) {}
         c.platform=platform() && board.equals("sun");
         d.add("Device compatibility",Diagnostics.observed(!device() || !board.isEmpty(),device() && board.equals("sun")),
@@ -156,15 +182,23 @@ final class Backend {
         if(c.platform) {
             d.identity="The app could not confirm vendor xsu access.";
             try {
-                String id=exec(null,XSU,"id").trim();
+                String id=exec(XSU,"id").trim();
                 Matcher m=Pattern.compile("^uid=([0-9]+)(?:\\([^)]*\\))? gid=([0-9]+)").matcher(id);
                 if(m.find()) {
                     d.identity="UID "+m.group(1)+" · GID "+m.group(2);
-                    String context=exec(null,XSU,"id","-Z").trim();
+                    String context=exec(XSU,"id","-Z").trim();
                     boolean expected=context.equals("u:r:xsud:s0");
                     d.identity+=expected?" · "+context:" · Unexpected SELinux context";
                     c.root=expected && id.startsWith("uid=0(root)") && m.group(2).equals("0");
-                    if(c.root) flags=Arrays.asList(command("probe",id(),false).split("\n"));
+                    if(c.root) {
+                        flags=Arrays.asList(command("probe",id(),false).split("\n"));
+                        if(flags.contains("IDLE") && !active() && !dryActive() &&
+                            command("fixture",id(),false).equals("STAGED") &&
+                            command("fixture",id(),true).equals("STAGED")) {
+                            flags=new ArrayList<>(flags);
+                            flags.add("STAGED");
+                        }
+                    }
                 }
             } catch(Exception ignored) { /* Do not expose shell output or infer skipped results. */ }
         }
@@ -177,7 +211,10 @@ final class Backend {
         c.idle=!active() && flags.contains("IDLE");
         d.add("Working directory",Diagnostics.observed(c.root,probed),c.root && !probed?"Private staging could not be verified.":"");
         d.add("Diagnostic log",Diagnostics.observed(probed,flags.contains("JOURNAL")),"");
+        d.add("Private file transfer",Diagnostics.observed(probed && flags.contains("IDLE") && !active() && !dryActive(),flags.contains("STAGED")),
+            flags.contains("STAGED")?"Two random files and both helper hashes verified.":stageStep);
         d.add("ARM64 helper",Diagnostics.observed(probed,c.helper),probed?"Empty input must be rejected before UART access.":"");
+        c.helper=c.helper && flags.contains("STAGED");
         d.add("UART access",Diagnostics.observed(c.uart || flags.contains("UART_MISSING"),c.uart && c.free),
             c.free?"No owner detected. Port left unopened.":c.uart?"Busy or exclusive access unconfirmed.":"");
         d.add("Previous session",Diagnostics.observed(active() || probed,c.idle),"");
@@ -210,9 +247,9 @@ final class Backend {
                 .remove("dryResult").commit()) throw new IOException();
         }
         if(!key.matches("[0-9a-f]{32}")) throw new IOException();
-        String result=observe(start?"start":"status",key);
-        if(!result.matches("STARTING|WAIT_SLEEP|WAIT_WAKE|OBSERVED|DOZE_OBSERVED|INCOMPLETE")) throw new IOException();
-        if(result.equals("OBSERVED") || result.equals("DOZE_OBSERVED") || result.equals("INCOMPLETE"))
+        String result=observe(start?"start":"screen",key);
+        if(!result.matches("RX_LISTENING|RX_MARKER|RX_INCONCLUSIVE|STARTING|WAIT_SLEEP|WAIT_WAKE|OBSERVED|DOZE_OBSERVED|INCOMPLETE")) throw new IOException();
+        if(result.equals("RX_MARKER") || result.equals("RX_INCONCLUSIVE") || result.equals("OBSERVED") || result.equals("DOZE_OBSERVED") || result.equals("INCOMPLETE"))
             ticket.edit().remove("dry").putString("dryResult",result).commit();
         return result;
     }

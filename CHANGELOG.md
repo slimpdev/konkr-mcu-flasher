@@ -2,6 +2,8 @@
 
 ## v0.1.0-alpha · unreleased
 
+- Verified file-based xsu bridge, one-use authorization and worker identity checks for both targets.
+- Isolated ARM64 receiver with hardware launch disabled, PTY tests and emulated syscall checks.
 - Adaptive dark home screen, structured compatibility results, consistent dialogs, a custom launcher icon and English text across system locales.
 - Live stick and trigger indicators, separate right-stick sweep evidence and a confirmation gate that checks connection, full input coverage and session state.
 - Read-only APK diagnostics on the reference Elite and a detached screen-only rehearsal that distinguishes Android Dozing from Asleep.

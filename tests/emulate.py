@@ -27,10 +27,12 @@ class Sandbox:
     def __init__(self,path,firmware,case,sim=False):
         self.elf=ELFFile(io.BytesIO(path.read_bytes()))
         self.case=case
+        self.receive=path.name=='receive'
         self.input=io.BytesIO((b'\0' if sim else b'')+firmware)
         self.writes=[]
         self.packets=list(pack_blocks(firmware))
         self.rx=bytearray(NORMAL if case=='wrongboot' else BOOT)
+        if case=='rx_timeout': self.rx.clear()
         self.out=bytearray()
         self.time=100
         self.armed=False
@@ -61,6 +63,9 @@ class Sandbox:
         if n==93:
             self.exited=a
             u.emu_stop()
+        elif n==80 and self.receive:
+            assert a==1
+            u.mem_write(b+16,struct.pack('<I',0o020000 if self.case=='ttylog' else 0o100600))
         elif n==113:u.mem_write(b,struct.pack('<QQ',self.time//1000,self.time%1000*1000000))
         elif n==101:self.time+=self.millis(a)
         elif n==56:
@@ -70,6 +75,7 @@ class Sandbox:
                 else:self.armed=True;r=7
             else:
                 require(path==b'/dev/ttyHS1' and not self.opened,'unexpected open')
+                if self.receive: assert c==0x80900
                 self.opened=True;r=4
         elif n==57:require(a in (4,7),'close')
         elif n==29:
@@ -95,6 +101,7 @@ class Sandbox:
             if r:u.mem_write(b,data)
         elif n==64:
             data=bytes(u.mem_read(b,c));r=c
+            if self.receive: assert a==1
             if a==1:self.out.extend(data)
             else:
                 require(a==4 and self.locked and self.armed and self.time>=4200,'early/unlocked TX')
@@ -117,6 +124,10 @@ class Sandbox:
 
 
 def main():
+    for case,code in [('success',0),('busy',3),('wrongboot',6),('ttylog',2),('rx_timeout',5)]:
+        t=Sandbox(Path('build/receive'),b'',case)
+        assert not t.writes and t.exited==code and (b'BOOT_MARKER VERIFIED' in t.out)==(code==0)
+    print('PASS ARM64 read-only open, FD audit, fragmented marker, busy, normal boot, unsafe log')
     for name,file in [('alpha6','dfu_update_b_kr02_v81_alpha6.bin'),('stock','dfu_update_b_kr02.bin')]:
         path=Path('build')/name
         data=(Path(sys.argv[1])/file).read_bytes() if len(sys.argv)>1 else bytes(58568)

@@ -32,14 +32,14 @@ def sha(path):
 
 def native(folder):
     assert version("ziglang") == "0.14.1"
-    for name in ("alpha6", "stock"):
+    for name in ("alpha6", "stock", "receive"):
         exe = folder / name
         zig = [sys.executable, "-m", "ziglang"]
         run(*zig, "cc", "-target", "aarch64-linux-gnu", "-mcpu=baseline", "-O2",
             "-g0", "-ffreestanding", "-fno-stack-protector", "-fno-sanitize=all",
             "-fno-builtin", "-fno-pic", "-fno-pie", "-nostdlib",
-            *([] if name == "alpha6" else ["-DRESTORE_STOCK"]),
-            "-c", "native/engine.c", "-o", folder/"engine.o")
+            *(["-DRESTORE_STOCK"] if name=="stock" else []),
+            "-c", "native/receive.c" if name=="receive" else "native/engine.c", "-o", folder/"engine.o")
         run(*zig, "ld.lld", "-m", "aarch64elf", "-static", "-s", "-z",
             "max-page-size=65536", "-e", "_start", folder/"engine.o", "-o", exe)
         data = exe.read_bytes()
@@ -51,7 +51,7 @@ def native(folder):
 
 def audit(apk, folder):
     allowed = {"AndroidManifest.xml", "classes.dex", "resources.arsc", "res/drawable/icon.xml", "res/drawable/heart.xml",
-               "assets/alpha6", "assets/stock", "assets/session.sh", "assets/rehearsal.sh", "assets/OFL.txt", "assets/RobotoMono-Regular.ttf",
+               "assets/alpha6", "assets/stock", "assets/receive", "assets/bridge.sh", "assets/session.sh", "assets/rehearsal.sh", "assets/OFL.txt", "assets/RobotoMono-Regular.ttf",
                "META-INF/MANIFEST.MF", "META-INF/TEST.SF", "META-INF/TEST.RSA"}
     with zipfile.ZipFile(apk) as z:
         if set(z.namelist()) - allowed or len(z.namelist()) != len(set(z.namelist())):
@@ -60,7 +60,7 @@ def audit(apk, folder):
             blob = z.read(name)
             if len(blob) == 58568 or b"\xa0\x58\x00\x20\x9d\xc1\x00\x08" in blob:
                 raise ValueError("Possible firmware in " + name)
-        for name in ("alpha6", "stock"):
+        for name in ("alpha6", "stock", "receive"):
             if z.read("assets/"+name) != (folder/name).read_bytes():
                 raise ValueError("Helper mismatch")
 
@@ -70,7 +70,7 @@ def build(folder):
     for p in (tests, classes, dex):
         p.mkdir()
     javac = ["javac", "-encoding", "UTF-8", "--release", "8", "-Xlint:-options"]
-    run(*javac, "-d", tests, *(SRC/(x+".java") for x in ("FirmwarePatch", "TransferReport", "Session", "StockImport", "Diagnostics", "PadTest")),
+    run(*javac, "-d", tests, *(SRC/(x+".java") for x in ("FirmwarePatch", "TransferReport", "Session", "StockImport", "Diagnostics", "PadTest", "ExitFrame")),
         *Path("tests").glob("*.java"))
     run("java", "-cp", tests, "OfflineTest", *sys.argv[1:])
     run("java", "-cp", tests, "SessionTest")
@@ -89,9 +89,9 @@ def build(folder):
         z.write(dex/"classes.dex", "classes.dex")
         for path in ("assets/OFL.txt","assets/RobotoMono-Regular.ttf"):
             z.write(path,path)
-        for script in ("assets/session.sh", "assets/rehearsal.sh"):
+        for script in ("assets/bridge.sh", "assets/session.sh", "assets/rehearsal.sh"):
             z.writestr(script, Path(script).read_text(encoding="utf8"))
-        for name in ("alpha6", "stock"):
+        for name in ("alpha6", "stock", "receive"):
             z.write(folder/name, "assets/"+name)
     run(tool("zipalign"), "-f", "-p", "4", raw, aligned)
     key = Path(os.environ.get("MCU_TEST_KEY", OUT/"test.jks"))
