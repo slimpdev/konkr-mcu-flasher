@@ -1,0 +1,12 @@
+{
+  "target": "KONKR Pocket FIT Elite",
+  "mcu": "KR02 B",
+  "base": "stock v8",
+  "firmware": "v8.1 Alpha 6",
+  "size": 58568,
+  "input_sha256": "fd48a4b0852e3f888874cf1acce4ca2cfd7225ad3b40581e144d69a6a9f1e3cd",
+  "output_sha256": "23b688c47f481ba1128fb61a805c63d131a9853380eaef96dc46b8e81dad0ff3",
+  "offset": "0x8828",
+  "before": "48 43",
+  "after": "20 20"
+}

@@ -1,5 +1,7 @@
 # Technical research
 
+The [patch definition](../patches/kr02-b-v8.1-alpha6.json) lists the two changed bytes and the complete input and output digests. The Android app uses fixed checks in [FirmwarePatch.java](../src/dev/slimp/konkrmcu/FirmwarePatch.java) and never loads arbitrary patch recipes.
+
 The desktop 0.13.0 experiment targeted a suspected long wait for SPI BSY in the controller. Alpha 6 changes one Thumb instruction at file offset `0x8828` (address `0x08014828`). Bytes `48 43` (muls r0, r1, r0) become `20 20` (movs r0, #32). This limits the wait. No calibration tables, interrupt priorities, sensitivity, RGB, vibration, version field or button logic were patched.
 
 [ST errata sheet, section 2.12.5](https://www.st.com/resource/en/errata_sheet/dm00037591.pdf#page=28) describes an SPI busy flag issue in slave mode. This is a hypothesis. The precise MCU revision, applicability of this erratum and physical BSY timing are unconfirmed.

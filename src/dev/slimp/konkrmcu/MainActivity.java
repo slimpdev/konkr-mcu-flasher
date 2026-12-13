@@ -24,7 +24,7 @@ public final class MainActivity extends Screen {
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         text(page,"KONKR MCU Flasher",26,WHITE);
-        text(page,"COMMUNITY EDITION     /     0.1.0 ALPHA     /     TEST BUILD",12,ACCENT);
+        text(page,"COMMUNITY EDITION     /     v0.1.0-alpha     /     TEST BUILD",12,ACCENT);
         LinearLayout row=box();
         if(getResources().getConfiguration().screenWidthDp>=680) row.setOrientation(LinearLayout.HORIZONTAL);
         page.addView(row);
@@ -259,7 +259,7 @@ public final class MainActivity extends Screen {
         ScrollView scroll=new ScrollView(this);
         LinearLayout layout=box();
         scroll.addView(layout);
-        text(card(layout),"KONKR MCU Flasher 0.1.0-alpha\nUnofficial community test build for Pocket FIT Elite. All features are free. No ads or telemetry. Firmware stays local. Physical writes are blocked pending validation.",16,WHITE);
+        text(card(layout),"KONKR MCU Flasher v0.1.0-alpha\nUnofficial community test build for Pocket FIT Elite. All features are free. No ads or telemetry. Firmware stays local. Physical writes are blocked pending validation.",16,WHITE);
         support(layout);
         new AlertDialog.Builder(this).setTitle("About").setView(scroll).setPositiveButton("Close",null).show();
     }

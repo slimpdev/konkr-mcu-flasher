@@ -1,0 +1,52 @@
+"""Check the tracked tree, local documentation links and the public patch description."""
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+root = Path(__file__).resolve().parents[1]
+tracked = set(subprocess.check_output(
+    ["git", "ls-files", "-z"], cwd=root).decode().split("\0")) - {""}
+for name in tracked:
+    p = root / name
+    if p.is_symlink() or p.stat().st_size > 250_000 or p.stat().st_size == 58_568:
+        raise ValueError("Unexpected file type or size in " + name)
+    text = p.read_text(encoding="utf-8")
+    if "\0" in text or re.search(r"-----BEGIN [\w ]*PRIVATE KEY-----|github_pat_[\w]+|gh[pousr]_\w{20,}", text):
+        raise ValueError("Binary data or possible credential in " + name)
+    if p.suffix.lower() in {".apk", ".bin", ".log", ".jks", ".zip", ".keystore", ".p12", ".pem", ".key", ".elf"}:
+        raise ValueError("Private or built file in index: " + name)
+    if p.suffix == ".md":
+        for href in re.findall(r"\]\(([^)]+)\)", text):
+            if href.startswith(("https://", "#")):
+                continue
+            path = (p.parent / href.split("#")[0]).resolve().relative_to(root).as_posix()
+            if path not in tracked and not any(f.startswith(path + "/") for f in tracked):
+                raise ValueError("Invalid local link in " + name + " to " + href)
+
+manifest = ET.parse(root / "AndroidManifest.xml").getroot()
+assert not manifest.findall("uses-permission")
+patch = json.loads((root / "patches/kr02-b-v8.1-alpha6.json").read_text())
+java = (root / "src/dev/slimp/konkrmcu/FirmwarePatch.java").read_text()
+shell = (root / "assets/session.sh").read_text()
+engine = (root / "native/engine.c").read_text().lower()
+assert str(patch["size"]) in java and patch["offset"] in java
+for field in ("input_sha256", "output_sha256"):
+    digest = patch[field]
+    assert digest in java and digest in shell
+    assert ",".join("0x"+digest[i:i+8] for i in range(0,64,8)) in engine
+for label, op in (("before", "!="), ("after", "=")):
+    for i, byte in enumerate(bytes.fromhex(patch[label])):
+        index = "OFFSET" if i == 0 else "OFFSET + 1"
+        assert f"[{index}] {op} 0x{byte:02x}" in java
+if len(sys.argv) > 1:
+    image = bytearray(Path(sys.argv[1]).read_bytes())
+    assert len(image) == patch["size"] and hashlib.sha256(image).hexdigest() == patch["input_sha256"]
+    start = int(patch["offset"], 16)
+    assert image[start:start+2] == bytes.fromhex(patch["before"])
+    image[start:start+2] = bytes.fromhex(patch["after"])
+    assert hashlib.sha256(image).hexdigest() == patch["output_sha256"]
+print("PASS tracked files, documentation, permissions and patch consistency")
