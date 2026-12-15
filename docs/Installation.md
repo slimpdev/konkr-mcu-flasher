@@ -7,7 +7,7 @@
 | Android build | 01.00_20260409_private_user | Other builds blocked |
 | Controller | Working 4001:0428 joystick on the reference platform | Input test required separately from image verification |
 | Root | Vendor xsu, uid 0, u:r:xsud:s0 | Verified from the APK on one Elite |
-| UART | /dev/ttyHS1, free, exclusive, matching termios | Busy on the reference unit. Exclusive access unverified |
+| UART | Expected GameWindow owner before pause, free before open, exclusive during transfer | A baseline pass does not establish exclusive access |
 | Power | USB or AC, at least 60%, confirmed awake before authorization | USB and charge detected. Guard tested with mocks |
 | Recovery | Verified vendor path and original stock v8 | Stock verified. Vendor recovery pending |
 | Prior session | Resolved ticket, no concurrent updater | Required |

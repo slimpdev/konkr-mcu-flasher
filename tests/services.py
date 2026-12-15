@@ -92,8 +92,9 @@ print("PASS service pause, respawn, competing owner, partial failure, display er
 
 # Exercise only the actual phase/release predicates on synthetic session files.
 # No Android commands or UART I/O.
-phase_mock = r"""
+phase_setup = r"""
 set -eu
+export PATH=/usr/bin:/bin:$PATH
 sync() { :; }
 boot_id() { printf '%s\n' "$current_boot"; }
 baseline() { [ "$sample" = vendor ]; }
@@ -107,6 +108,8 @@ echo FINISHED > state
 echo 0 > exit_code
 mkdir authorization-used
 sample=free
+"""
+phase_mock = phase_setup + r"""
 if finished_owner; then exit 41; fi
 record_release
 [ "$(finished_owner)" = FREE ]
@@ -140,3 +143,50 @@ with tempfile.TemporaryDirectory() as tmp:
     result=subprocess.run([bash,"-s"],input=guards+phase_mock,cwd=tmp,capture_output=True,text=True)
     assert result.returncode==0,(result.returncode,result.stdout,result.stderr[-700:])
 print("PASS phase-aware baseline, recorded release, restart, restoration and uncertain session rejection")
+
+# Execute the actual completion branch in a temporary directory. A failed
+# restore must retain the active ticket even with an otherwise valid receipt.
+complete = source.split("  complete)", 1)[1].split("  *) exit 18", 1)[0]
+assert "./engine" not in complete and "force-stop" not in complete
+setup = r"""
+export PATH=/usr/bin:/bin:$PATH
+base=$PWD
+dir=$PWD
+mkdir active resume-pending
+echo 0 > stay
+echo 2147483647 > timeout
+echo test > active/ticket
+restore() {
+    echo "$*" >> restored
+    [ "$1" != system ] || [ "$scenario" != power_error ]
+}
+scenario=$1
+if [ "$scenario" != missing ]; then record_release; fi
+if [ "$scenario" != same_boot ]; then current_boot=$second; fi
+case "$scenario" in
+    conflict) sample=other ;;
+    interrupted) echo RUNNING > state ;;
+    service_error) resume_services() { return 1; } ;;
+    free) ;;
+    *) sample=vendor ;;
+esac
+case complete in
+  complete)
+"""
+for scenario, rc in (("normal",0),("free",0),("same_boot",17),("missing",17),
+                     ("conflict",17),("interrupted",17),("power_error",1),("service_error",17)):
+    with tempfile.TemporaryDirectory() as tmp:
+        result = subprocess.run([bash,"-s","--",scenario],cwd=tmp,text=True,capture_output=True,
+                                input=guards+phase_setup
+                                +setup+complete+"esac\n")
+        assert result.returncode==rc,(scenario,result.returncode,result.stdout,result.stderr[-500:])
+        d=Path(tmp)
+        assert (d/"closed/ticket").is_file()==(rc==0)
+        assert (d/"active/ticket").is_file()==(rc!=0)
+        assert ("CLOSED" in result.stdout)==(rc==0)
+        if scenario in ("same_boot","missing","conflict","interrupted"):
+            assert not (d/"restored").exists()
+        if rc==0:
+            assert (d/"restored").read_text().splitlines()==[
+                "global stay_on_while_plugged_in 0","system screen_off_timeout 2147483647"]
+print("PASS completion gate and ticket retention on interrupted power or service restoration")
