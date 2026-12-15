@@ -2,6 +2,8 @@
 
 ## v0.1.0-alpha · unreleased
 
+- Separate expected vendor UART baseline from transfer exclusivity; require recorded release and confirmed reboot for restored ownership. Physical interlocks unchanged.
+
 - Retired both physical wake probe launchers after GameWindow failures on the reference Elite. Reject conflicting recovery reports.
 - Single diagnostic APK with full-screen button guides and independent hardware and KR02 B payload checks.
 - Added a guarded service pause and restoration path. The detached service-only trial passed on one Elite. Safe bootloader exit remains unresolved.

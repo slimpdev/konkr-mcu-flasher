@@ -89,3 +89,54 @@ for case, expected in (("normal",0),("partial",21),("restart",21),("busy",21),("
         if expected==21:
             assert not (folder/"input.log").exists()
 print("PASS service pause, respawn, competing owner, partial failure, display error and restoration lock")
+
+# Exercise only the actual phase/release predicates on synthetic session files.
+# No Android commands or UART I/O.
+phase_mock = r"""
+set -eu
+sync() { :; }
+boot_id() { printf '%s\n' "$current_boot"; }
+baseline() { [ "$sample" = vendor ]; }
+quiet() { [ "$sample" = free ]; }
+resume_services() { [ "$sample" != other ] || return 1; sample=vendor; }
+first=00000000-0000-0000-0000-000000000001
+second=00000000-0000-0000-0000-000000000002
+current_boot=$first
+printf '%s\n' "$first" > start-boot-id
+echo FINISHED > state
+echo 0 > exit_code
+mkdir authorization-used
+sample=free
+if finished_owner; then exit 41; fi
+record_release
+[ "$(finished_owner)" = FREE ]
+if boot_changed; then exit 42; fi
+sample=vendor
+if finished_owner; then exit 43; fi
+current_boot=$second
+boot_changed
+[ "$(finished_owner)" = RESTORED ]
+sample=free
+[ "$(finished_owner)" = FREE ]
+sample=other
+if finished_owner || finish_services; then exit 44; fi
+sample=vendor
+echo 1 > exit_code
+if finished_owner; then exit 45; fi
+echo 0 > exit_code
+echo RUNNING > state
+if finished_owner; then exit 46; fi
+echo FINISHED > state
+echo invalid > release-boot-id
+if finished_owner; then exit 47; fi
+printf '%s\n' "$first" > release-boot-id
+rmdir authorization-used
+if finished_owner; then exit 48; fi
+mkdir authorization-used resume-pending
+finish_services
+[ ! -e resume-pending ] && [ "$(finished_owner)" = RESTORED ]
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    result=subprocess.run([bash,"-s"],input=guards+phase_mock,cwd=tmp,capture_output=True,text=True)
+    assert result.returncode==0,(result.returncode,result.stdout,result.stderr[-700:])
+print("PASS phase-aware baseline, recorded release, restart, restoration and uncertain session rejection")

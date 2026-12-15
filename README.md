@@ -30,7 +30,7 @@ See [Recovery](docs/Recovery.md), [FAQ](docs/FAQ.md), [Technical research](docs/
 
 ## What the test build can verify
 
-The home screen shows separate results for device checks, vendor root, the private helper, UART ownership, firmware and power. **Not checked** means evidence is missing. **Action required** identifies a step you can take. A busy UART blocks installation even when root access passes.
+The home screen shows separate results for device checks, vendor root, the private helper, UART ownership, firmware and power. **Not checked** means evidence is missing. **Action required** identifies a step you can take. The expected running GameWindow owner is a valid preflight baseline; exclusive access must be verified separately during an operation. Unknown ownership remains blocking. Physical writes remain locked.
 
 The controller test shows raw stick position, trigger travel and RT peak. Start with both triggers released. Follow the prompts through a right-stick sweep, full travel, button presses and release. A quiet RT alone cannot enable confirmation.
 

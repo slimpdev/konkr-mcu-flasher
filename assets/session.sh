@@ -90,6 +90,50 @@ resume_services() {
     echo RESTORE_UNCONFIRMED >> services.log
     return 1
 }
+# A normal vendor owner is valid only at preflight, or after a proven release
+# and a subsequent Android boot. Never infer transfer completion from lsof alone.
+boot_id() {
+    value=$(cat /proc/sys/kernel/random/boot_id) || return 1
+    echo "$value" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || return 1
+    printf '%s\n' "$value"
+}
+boot_changed() {
+    current=$(boot_id) && original=$(cat start-boot-id) || return 1
+    echo "$original" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || return 1
+    [ "$current" != "$original" ]
+}
+record_release() {
+    [ -d authorization-used ] && [ ! -e release-boot-id ] &&
+    current=$(boot_id) && original=$(cat start-boot-id) &&
+    [ "$current" = "$original" ] && quiet >/dev/null || return 1
+    printf '%s\n' "$current" > release-next && mv release-next release-boot-id && sync
+}
+finished_owner() {
+    [ "$(cat state)" = FINISHED ] && [ "$(cat exit_code)" = 0 ] &&
+    [ -d authorization-used ] && [ -s release-boot-id ] &&
+    original=$(cat start-boot-id) && released=$(cat release-boot-id) &&
+    current=$(boot_id) && [ "$original" = "$released" ] || return 1
+    echo "$original" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || return 1
+    if [ "$current" != "$original" ] && baseline >/dev/null; then
+        echo RESTORED
+    elif quiet >/dev/null; then
+        echo FREE
+    else
+        return 1
+    fi
+}
+finish_services() {
+    # A reboot may already have restored the exact vendor baseline.
+    if baseline >/dev/null; then
+        if [ -d resume-pending ]; then
+            rmdir resume-pending || return 1
+            echo SERVICES_RESTORED >> services.log
+        fi
+    else
+        resume_services || return 1
+    fi
+    baseline >/dev/null
+}
 display_off() {
     (set -o pipefail
     dumpsys display | grep -E '^[[:space:]]*mScreenState=OFF[[:space:]]*$' >/dev/null)
@@ -172,7 +216,7 @@ case "$verb" in
   probe)
     if [ ! -e "$base/active" ]; then echo IDLE; else echo ACTIVE; fi
     if [ -c /dev/ttyHS1 ]; then echo UART; else echo UART_MISSING; fi
-    if uart_free; then echo FREE; else echo NOT_FREE; fi
+    if baseline >/dev/null; then echo UART_BASELINE; else echo UART_UNCONFIRMED; fi
     if [ -r /data/system/aya/aya_firmware_local_version.conf ]; then echo CACHE; fi
     # Empty input must cause the packaged engine to exit before opening UART.
     mkdir "$dir"
@@ -205,6 +249,7 @@ case "$verb" in
     printf '%s\n' "$6" > worker.sha
     verify input.bin "$hash"
     chmod 700 engine
+    boot_id > start-boot-id
     settings get global stay_on_while_plugged_in > stay
     settings get system screen_off_timeout > timeout
     for f in stay timeout; do grep -Eq '^(null|[0-9]+)$' "$f"; done
@@ -275,15 +320,17 @@ case "$verb" in
     ./engine <input.bin >run.log 2>&1 || rc=$?
     echo "EXIT_CODE $rc" >> run.log
     echo "$rc" > exit_code
+    if [ "$rc" = 0 ]; then
+        record_release || echo RELEASE_UNCONFIRMED >> services.log
+    fi
     echo FINISHED > next
     mv next state ;;
   status)
     state=$(cat state)
     case "$state" in
       FINISHED)
-        free=UNKNOWN
-        if uart_free; then free=FREE; fi
-        echo "FINISHED $(cat exit_code) $free" ;;
+        owner=$(finished_owner) || owner=UNKNOWN
+        echo "FINISHED $(cat exit_code) $owner" ;;
       RUNNING|PREPARING)
         [ -f pid ] && kill -0 "$(cat pid)" 2>/dev/null || exit 12
         [ "$(cut -d" " -f22 /proc/$(cat pid)/stat)" = "$(cat birth)" ] || exit 12
@@ -300,11 +347,11 @@ case "$verb" in
     (set -C; : > arm)
     echo AUTHORIZED ;;
   complete)
-    [ "$(cat state)" = FINISHED ] && [ "$(cat exit_code)" = 0 ] && uart_free || exit 17
+    boot_changed && finished_owner >/dev/null || exit 17
     [ ! -e closed ] && [ -d authorization-used ] || exit 17
     restore global stay_on_while_plugged_in "$(cat stay)"
     restore system screen_off_timeout "$(cat timeout)"
-    resume_services || exit 17
+    finish_services || exit 17
     mv "$base/active" "$dir/closed"
     echo CLOSED ;;
   *) exit 18 ;;

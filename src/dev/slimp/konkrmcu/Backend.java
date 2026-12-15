@@ -207,7 +207,7 @@ final class Backend {
         d.add("Root access",d.root,c.platform?d.identity:"Skipped on an unverified platform.");
         boolean probed=flags.contains("DIRECTORY");
         c.uart=flags.contains("UART");
-        c.free=flags.contains("FREE");
+        c.uartBaseline=c.uart && flags.contains("UART_BASELINE") && !flags.contains("UART_UNCONFIRMED");
         c.helper=probed && flags.contains("JOURNAL") && flags.contains("HELPER");
         c.idle=!active() && flags.contains("IDLE");
         d.add("Working directory",Diagnostics.observed(c.root,probed),c.root && !probed?"Private staging could not be verified.":"");
@@ -216,8 +216,8 @@ final class Backend {
             flags.contains("STAGED")?"Two random files and both helper hashes verified.":stageStep);
         d.add("ARM64 helper",Diagnostics.observed(probed,c.helper),probed?"Empty input must be rejected before UART access.":"");
         c.helper=c.helper && flags.contains("STAGED");
-        d.add("UART access",Diagnostics.observed(c.uart || flags.contains("UART_MISSING"),c.uart && c.free),
-            c.free?"No owner detected. Port left unopened.":c.uart?"Busy or exclusive access unconfirmed.":"");
+        d.add("UART access",Diagnostics.observed(c.uart || flags.contains("UART_MISSING"),c.uartBaseline),
+            c.uartBaseline?"Expected GameWindow owner. Exclusive access not tested.":c.uart?"Expected vendor baseline unconfirmed. Port left unopened.":"");
         d.add("Previous session",Diagnostics.observed(active() || probed,c.idle),"");
         d.add("Controller hardware",Diagnostics.observed(c.platform,c.hardware),"Elite platform and 4001:0428 joystick. Installed firmware unknown.");
         d.add("Vendor recovery",UNKNOWN,"No verified bootloader exit without writing.");

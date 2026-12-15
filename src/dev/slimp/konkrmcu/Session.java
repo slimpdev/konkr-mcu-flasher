@@ -12,7 +12,7 @@ public final class Session {
     }
 
     public static final class Checks {
-        public boolean platform, root, helper, uart, free, powered, input, recovery,
+        public boolean platform, root, helper, uart, uartBaseline, powered, input, recovery,
             mobileValidated, image, idle;
         public boolean hardware;
         public int battery = -1;
@@ -24,7 +24,7 @@ public final class Session {
             if (!helper) why.add("Helper execution or journal access unconfirmed.");
             if (!hardware) why.add("Reference Elite controller not detected.");
             if (!uart) why.add("UART unavailable or unconfirmed.");
-            else if (!free) why.add("UART busy or ownership unknown.");
+            else if (!uartBaseline) why.add("Expected GameWindow UART ownership and service baseline unconfirmed.");
             if (!input) why.add("Controller operation unconfirmed.");
             if (!recovery) why.add("Vendor recovery unverified.");
             if (!idle) why.add("Prior session unresolved or unknown.");
@@ -48,7 +48,8 @@ public final class Session {
         if (!report.invalid) {
             if (status.equals("PREPARING") && log.isEmpty()) {
                 s = State.PREPARING;
-            } else if (status.equals("FINISHED 0 FREE") && report.complete) {
+            } else if (report.complete && log.endsWith("\n") &&
+                    (status.equals("FINISHED 0 FREE") || (restarted && status.equals("FINISHED 0 RESTORED")))) {
                 s = restarted && controller ? State.CONTROLLER_CHECK_REQUIRED : State.TRANSFER_CONFIRMED;
             } else if (running) {
                 if (report.lines >= 6) s=State.WRITING;
