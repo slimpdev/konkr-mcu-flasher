@@ -23,9 +23,23 @@ dir=$base/$token
 [ "$(getprop ro.build.display.id)" = 01.00_20260409_private_user ] || exit 4
 
 hardware_ready() {
-    # Diagnostic build. No verified exit from bootloader without a write.
+    [ "$trial" != disabled ] && [ "$target" = stock ] || return 1
+    for rx in "$base"/rx-*; do
+        [ -d "$rx" ] && [ ! -L "$rx" ] && [ "$(stat -c %u:%a "$rx")" = 0:700 ] || continue
+        [ "$(cat "$rx/closed/ticket")" = "$(basename "$rx" | cut -c4-) rx" ] &&
+        [ "$(cat "$rx/state")" = RX_MARKER ] && [ ! -e "$rx/resume-pending" ] &&
+        [ "$(stat -c %u:%a:%h "$rx/events")" = 0:600:1 ] && verify "$rx/events" "$trial" &&
+        grep -qx 'READY EXCLUSIVE RX_ONLY' "$rx/events" &&
+        grep -qx 'BOOT_MARKER VERIFIED' "$rx/events" &&
+        grep -qx 'EXCLUSIVE RELEASED' "$rx/events" &&
+        grep -qx 'DRIVER_TX UNCHANGED' "$rx/events" &&
+        grep -qx 'UART_TX_BYTES 0' "$rx/events" &&
+        grep -qx SERVICES_RESTORED "$rx/services.log" || continue
+        return 0
+    done
     return 1
 }
+trial=disabled
 verify() {
     [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$2" ]
 }
@@ -145,6 +159,24 @@ power() {
     level=$(echo "$battery" | sed -n 's/^[[:space:]]*level: \([0-9]*\)[[:space:]]*$/\1/p')
     [ "$level" -ge 60 ] && [ "$level" -le 100 ]
 }
+screen_off() {
+    # The closed RX trial used display OFF. Also reject unknown power states.
+    display_off && info=$(dumpsys power) &&
+    echo "$info" | grep -Eq '^[[:space:]]*mWakefulness=(Asleep|Dozing)[[:space:]]*$'
+}
+engine_owner() {
+    child=$(cat engine.pid) || return 1
+    echo "$child" | grep -Eq '^[1-9][0-9]*$' || return 1
+    expected=$(stat -c %d:%i engine) && [ -n "$expected" ] &&
+    [ "$(stat -L -c %d:%i "/proc/$child/exe")" = "$expected" ] &&
+    [ "$(cut -d" " -f4 "/proc/$child/stat")" = "$(cat pid)" ] &&
+    paused && owners_match "$child" && paused &&
+    [ "$(stat -L -c %d:%i "/proc/$child/exe")" = "$expected" ]
+}
+trial_session() {
+    hardware_ready && [ "$(cat "$base/stock-trial-used/ticket")" = "$token" ] &&
+    current=$(boot_id) && [ "$current" = "$(cat start-boot-id)" ]
+}
 awake() {
     [ "$(settings get global stay_on_while_plugged_in)" = 7 ] &&
     [ "$(settings get system screen_off_timeout)" = 600000 ] || return 1
@@ -215,6 +247,8 @@ case "$verb" in
     exit 0 ;;
   probe)
     if [ ! -e "$base/active" ]; then echo IDLE; else echo ACTIVE; fi
+    if [ "$trial" != disabled ] && [ ! -e "$base/stock-trial-used" ] &&
+       (target=stock; hardware_ready); then echo STOCK_TRIAL; fi
     if [ -c /dev/ttyHS1 ]; then echo UART; else echo UART_MISSING; fi
     if baseline >/dev/null; then echo UART_BASELINE; else echo UART_UNCONFIRMED; fi
     if [ -r /data/system/aya/aya_firmware_local_version.conf ]; then echo CACHE; fi
@@ -234,7 +268,8 @@ case "$verb" in
     rmdir "$dir"
     exit 0 ;;
   prepare)
-    hardware_ready && power && baseline || exit 6
+    hardware_ready && power && baseline && [ ! -e "$base/stock-trial-used" ] || exit 6
+    [ "$5" = fbb976de780654810c167a7273e71e92022c10db007acf129d82a4ab5583d7d2 ] || exit 6
     [ ! -e "$dir" ] && [ ! -L "$dir" ] || exit 6
     mkdir "$base/active"
     printf '%s %s\n' "$token" "$target" > "$base/active/ticket"
@@ -249,6 +284,8 @@ case "$verb" in
     printf '%s\n' "$6" > worker.sha
     verify input.bin "$hash"
     chmod 700 engine
+    mkdir "$base/stock-trial-used"
+    echo "$token" > "$base/stock-trial-used/ticket"
     boot_id > start-boot-id
     settings get global stay_on_while_plugged_in > stay
     settings get system screen_off_timeout > timeout
@@ -292,8 +329,9 @@ case "$verb" in
     }
     trap before_engine_failure EXIT
     pause_services || exit 10
+    echo WAIT_SCREEN > state
     attempts=30
-    until dumpsys power | grep -Eq '^[[:space:]]*mWakefulness=Asleep[[:space:]]*$'; do
+    until screen_off; do
         quiet && power || exit 10
         [ "$attempts" -gt 0 ] || exit 9
         attempts=$((attempts-1))
@@ -301,23 +339,28 @@ case "$verb" in
     done
     for tick in 1 2 3 4 5; do
         sleep 1
-        quiet && power && display_off || exit 9
+        quiet && power && screen_off || exit 9
     done
-    dumpsys power | grep -Eq '^[[:space:]]*mWakefulness=Asleep[[:space:]]*$'
+    screen_off || exit 9
     for app in com.ayaneo.settings com.ayaneo.gamewindow strace konkr-bpf stock_flash community_flash stock_v8_flash alpha3_flash alpha4_flash alpha5_flash alpha6_flash; do
         if pidof "$app" >/dev/null 2>&1; then exit 10; fi
     done
-    hardware_ready && power && quiet && [ ! -e arm ] || exit 11
+    trial_session && power && quiet && [ ! -e arm ] || exit 11
     verify input.bin "$hash"
     verify engine "$(cat engine.sha)"
     verify worker.sh "$(cat worker.sha)"
     [ "$(stat -c %u:%a:%h engine)" = 0:700:1 ] &&
     [ "$(stat -c %u:%a:%h input.bin)" = 0:600:1 ] &&
     [ "$(stat -c %u:%a:%h worker.sh)" = 0:600:1 ] || exit 11
+    screen_off && quiet && power || exit 11
+    cut -d. -f1 /proc/uptime > engine.start
     trap - EXIT
     echo RUNNING > state
     rc=0
-    ./engine <input.bin >run.log 2>&1 || rc=$?
+    ./engine <input.bin >run.log 2>&1 &
+    child=$!
+    echo "$child" > engine.pid
+    wait "$child" || rc=$?
     echo "EXIT_CODE $rc" >> run.log
     echo "$rc" > exit_code
     if [ "$rc" = 0 ]; then
@@ -331,18 +374,26 @@ case "$verb" in
       FINISHED)
         owner=$(finished_owner) || owner=UNKNOWN
         echo "FINISHED $(cat exit_code) $owner" ;;
-      RUNNING|PREPARING)
+      RUNNING|PREPARING|WAIT_SCREEN)
         [ -f pid ] && kill -0 "$(cat pid)" 2>/dev/null || exit 12
         [ "$(cut -d" " -f22 /proc/$(cat pid)/stat)" = "$(cat birth)" ] || exit 12
+        if [ "$state" = RUNNING ] && [ -f engine.pid ] &&
+           [ "$(tail -n 1 run.log)" = WAIT_BOOT_MARKER ] &&
+           screen_off && power && engine_owner && screen_off &&
+           [ "$(tail -n 1 run.log)" = WAIT_BOOT_MARKER ]; then
+            age=$(($(cut -d. -f1 /proc/uptime)-$(cat engine.start)))
+            if [ "$age" -ge 0 ] && [ "$age" -le 12 ]; then state=UART_READY; fi
+        fi
         echo "$state" ;;
       *) exit 13 ;;
     esac
     if [ -f run.log ]; then cat run.log; fi ;;
   authorize)
-    hardware_ready && power && awake && paused || exit 14
+    trial_session && power && awake && engine_owner || exit 14
     [ "$(cat state)" = RUNNING ] && [ ! -e arm ] || exit 15
     [ -s birth ] && [ "$(cut -d" " -f22 /proc/$(cat pid)/stat)" = "$(cat birth)" ] || exit 15
     [ "$(tail -n 1 run.log)" = WAIT_ARM ] && grep -qx 'BOOT_MARKER VERIFIED' run.log || exit 16
+    [ "$(wc -l < run.log | tr -d ' ')" = 5 ] && power && awake || exit 16
     mkdir authorization-used
     (set -C; : > arm)
     echo AUTHORIZED ;;

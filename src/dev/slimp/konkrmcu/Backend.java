@@ -220,17 +220,30 @@ final class Backend {
             c.uartBaseline?"Expected GameWindow owner. Exclusive access not tested.":c.uart?"Expected vendor baseline unconfirmed. Port left unopened.":"");
         d.add("Previous session",Diagnostics.observed(active() || probed,c.idle),"");
         d.add("Controller hardware",Diagnostics.observed(c.platform,c.hardware),"Elite platform and 4001:0428 joystick. Installed firmware unknown.");
-        d.add("Vendor recovery",UNKNOWN,"No verified bootloader exit without writing.");
+        c.mobileValidated=trialBuild() && flags.contains("STOCK_TRIAL") &&
+            "RX_MARKER".equals(ticket.getString("rxResult",""));
+        c.backupVerified=c.mobileValidated && c.image;
+        d.add("Stock trial",Diagnostics.observed(probed && trialBuild(),c.mobileValidated),
+            c.mobileValidated?"One stock v8 trial. A completed receive-only session matches this build.":"No unused matching trial.");
+        d.add("Vendor recovery",UNKNOWN,"A failed write may require AYANEO support. Recovery is not guaranteed.");
         d.add("Original firmware",Diagnostics.action(true,c.image),c.image?"KR02 B application verified. Stock v8 and Alpha 6 hashes match.":"Import verified KR02 B stock v8.");
         d.add("External power",Diagnostics.action(plugKnown,c.powered),c.powered?"":"Connect USB or AC power.");
         d.add("Battery",Diagnostics.action(c.battery>=0 && c.battery<=100,c.battery>=60),
             (c.battery>=0?c.battery+"% · ":"")+"60% minimum");
         d.add("Controller",Diagnostics.action(true,c.input),c.input?"Manual test confirmed.":pad()==null?"No matching controller connected.":"Complete the controller test.");
-        d.add("Screen-off procedure",UNKNOWN,"A lifecycle rehearsal cannot validate bootloader entry.");
+        d.add("Screen-off procedure",Diagnostics.observed(c.mobileValidated,c.mobileValidated),
+            c.mobileValidated?"Boot marker and unchanged TX counter verified in the prior rehearsal.":"A screen check alone cannot validate entry.");
         d.checked=true;
         checks=c;
         diagnostics=d;
         return c;
+    }
+
+    boolean trialBuild() {
+        try {
+            String script=new String(asset("session.sh"),StandardCharsets.UTF_8);
+            return java.util.regex.Pattern.compile("(?m)^trial=[a-f0-9]{64}$").matcher(script).find();
+        } catch(Exception e) { return false; }
     }
 
     boolean dryActive() { return ticket.contains("dry"); }
@@ -267,10 +280,10 @@ final class Backend {
     int boot() { return Settings.Global.getInt(app.getContentResolver(),Settings.Global.BOOT_COUNT,-1); }
 
     void prepare(boolean restore) throws Exception {
-        if(active() || dryActive() || !check().blockers().isEmpty() || boot()<0) throw new IOException();
+        if(!restore || !trialBuild() || active() || dryActive() || !check().blockers().isEmpty() || boot()<0) throw new IOException();
         String key=id();
         if(!ticket.edit().putString("id",key).putBoolean("restore",restore).putInt("boot",boot())
-            .putBoolean("rangeChecked",false).commit()) throw new IOException();
+            .putBoolean("rangeChecked",false).putBoolean("submitted",false).commit()) throw new IOException();
         if(!command("prepare",key,restore).trim().equals("STARTED")) throw new IOException();
     }
 
@@ -294,8 +307,21 @@ final class Backend {
         return safe.toString();
     }
 
+    void signalReady() {
+        android.os.PowerManager pm=app.getSystemService(android.os.PowerManager.class);
+        String key=ticket.getString("id","");
+        if(!restore() || key.isEmpty() || pm==null || pm.isInteractive() ||
+            key.equals(ticket.getString("cue","")) || !ticket.edit().putString("cue",key).commit()) return;
+        try {
+            android.media.ToneGenerator tone=new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC,85);
+            tone.startTone(android.media.ToneGenerator.TONE_PROP_ACK,550);
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(tone::release,1100);
+        } catch(RuntimeException ignored) { }
+    }
+
     void authorize() throws Exception {
-        if(status().state!=Session.State.WAITING_FOR_WRITE_AUTHORIZATION
+        if(!active() || !restore() || !trialBuild() || status().state!=Session.State.WAITING_FOR_WRITE_AUTHORIZATION
+            || ticket.getBoolean("submitted",false) || !ticket.edit().putBoolean("submitted",true).commit()
             || !current("authorize").trim().equals("AUTHORIZED")) throw new IOException();
     }
 

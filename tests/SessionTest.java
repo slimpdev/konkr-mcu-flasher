@@ -30,6 +30,7 @@ public class SessionTest {
         check(!c.blockers().isEmpty());
         for (boolean restore : new boolean[]{true,false}) {
             check(Session.read("PREPARING","",restore,false,false).state==PREPARING);
+            check(Session.read("WAIT_SCREEN","",restore,false,false).state==(restore?WAIT_SCREEN:RECOVERY_REQUIRED));
             check(!Session.read("PREPARING","",restore,true,true).calibrationAllowed());
             check(Session.read("PREPARING",TransferReport.start(restore)[0],restore,true,true).state==RECOVERY_REQUIRED);
             StringBuilder b = new StringBuilder();
@@ -39,6 +40,7 @@ public class SessionTest {
                 i++;
                 Session live=Session.read("RUNNING",b.toString(),restore,false,false);
                 check(!live.calibrationAllowed());
+                check((Session.read("UART_READY",b.toString(),restore,false,false).state==UART_READY)==(restore && i==3));
                 check((live.state==WAITING_FOR_WRITE_AUTHORIZATION)==(i==5));
                 check(Session.read("FINISHED 1 BUSY",b.toString(),restore,true,true).state==RECOVERY_REQUIRED);
             }

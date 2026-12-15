@@ -50,7 +50,7 @@ Open **Controller calibration** or **Recovery guide** and tap the illustration t
 
 One supervised service-only check observed six display-off samples in Dozing with no listed UART owner. The controller worked after restoration. The test did not open the port or enter firmware mode. The former exclusive wake test remains retired after two GameWindow crashes. See [hardware validation](docs/Hardware-validation.md) and [ownership history](docs/Ownership.md).
 
-The desktop success log documents recovery after a completed transfer. Safe exit from the bootloader without a write remains unverified. This build ships as a single diagnostic APK for testing. There is no public release.
+A supervised receive-only test detected the bootloader on one Elite. The owner reported normal input after a screen cycle. A private one-use stock v8 trial is pending. Both physical operations remain locked in standard builds. See [trial evidence and release gates](docs/Hardware-validation.md).
 
 ## Support Development
 

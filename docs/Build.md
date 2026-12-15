@@ -41,6 +41,10 @@ The private run compares the candidate byte for byte, validates a previous real 
 
 Run tests/android_smoke.py only on a disposable Android 35 x86_64 emulator. It uses adb -e, verifies the emulator property, changes the virtual device locale to Russian and reboots the emulator. It checks English labels, layout rotation, locked actions, controller disconnection, sleep and a cold launch. Screenshots stay in build/.
 
+## Private validation
+
+The normal build embeds a disabled policy. CI refuses a private trial configuration. The supervised stock build binds to a pre-existing, verified receive log on the reference console and requires the original stock file at build time. Never distribute a private trial package or its receipt. A release must have a separate, reviewed compatibility policy.
+
 ## Distribution
 
 The workflow uploads only the test APK and SHA256SUMS plus separate emulator screenshots. Each clean build creates a disposable test key. These APKs are unsuitable for public releases. Firmware v8.1 Alpha 6 is versioned independently. The first planned app tag is `v0.1.0-alpha`. Use a separate persistent release key held outside Git in a protected signing environment, verify its certificate, regenerate SHA256SUMS after signing and require explicit maintainer approval. No publishing job is configured.

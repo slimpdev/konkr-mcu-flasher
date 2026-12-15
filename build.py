@@ -1,6 +1,7 @@
 """Build only test artifacts. Never stage firmware in the APK tree."""
 import hashlib
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -59,6 +60,8 @@ def audit(apk, folder):
             raise ValueError("Unexpected APK entries: " + repr(set(z.namelist()) - allowed))
         for guide in ("assets/calibration.png", "assets/firmware-mode.png"):
             assert z.read(guide) == Path(guide).read_bytes()
+        if z.read("assets/session.sh") != package_script("assets/session.sh").encode():
+            raise ValueError("Wrong trial policy")
         for name in z.namelist():
             blob = z.read(name)
             if len(blob) == 58568 or b"\xa0\x58\x00\x20\x9d\xc1\x00\x08" in blob:
@@ -106,6 +109,19 @@ def diagnostics(folder,key):
     print(sha(apk),apk)
 
 
+def package_script(path):
+    text=Path(path).read_text(encoding="utf8")
+    receipt=os.environ.get("MCU_STOCK_TRIAL","")
+    if path=="assets/session.sh" and receipt:
+        if os.environ.get("CI") or not re.fullmatch("[0-9a-f]{64}",receipt):
+            raise ValueError("Invalid local stock trial")
+        if len(sys.argv)<2 or sha(Path(sys.argv[1]))!="fd48a4b0852e3f888874cf1acce4ca2cfd7225ad3b40581e144d69a6a9f1e3cd":
+            raise ValueError("Verified private stock backup required")
+        assert text.count("trial=disabled")==1
+        text=text.replace("trial=disabled","trial="+receipt)
+    return text
+
+
 def build(folder):
     tests, classes, dex = [folder/p for p in ("tests", "classes", "dex")]
     for p in (tests, classes, dex):
@@ -131,7 +147,7 @@ def build(folder):
         for path in ("assets/OFL.txt","assets/RobotoMono-Regular.ttf","assets/calibration.png","assets/firmware-mode.png"):
             z.write(path,path)
         for script in ("assets/bridge.sh", "assets/session.sh", "assets/rehearsal.sh"):
-            z.writestr(script, Path(script).read_text(encoding="utf8"))
+            z.writestr(script, package_script(script))
         for name in ("alpha6", "stock", "receive"):
             z.write(folder/name, "assets/"+name)
     run(tool("zipalign"), "-f", "-p", "4", raw, aligned)

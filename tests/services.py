@@ -190,3 +190,97 @@ for scenario, rc in (("normal",0),("free",0),("same_boot",17),("missing",17),
             assert (d/"restored").read_text().splitlines()==[
                 "global stay_on_while_plugged_in 0","system screen_off_timeout 2147483647"]
 print("PASS completion gate and ticket retention on interrupted power or service restoration")
+
+
+# Drive the actual private-trial predicates with an artificial receipt and
+# fake process metadata. No real device, tty, native engine or root commands.
+trial_guards=source[source.index("hardware_ready()"):source.index('if [ ! -e "$base" ]')]
+auth=source.split("  authorize)",1)[1].split("  complete)",1)[0]
+trial_case=r"""
+set -eu
+export PATH=/usr/bin:/bin:$PATH
+base=$PWD
+target=stock
+token=example
+rx=$base/rx-fake
+mkdir -p "$rx/closed" stock-trial-used
+echo "fake rx" > "$rx/closed/ticket"
+echo RX_MARKER > "$rx/state"
+echo SERVICES_RESTORED > "$rx/services.log"
+printf '%s\n' 'READY EXCLUSIVE RX_ONLY' 'DRIVER_TX UNCHANGED' 'EXCLUSIVE RELEASED' 'BOOT_MARKER VERIFIED' 'UART_TX_BYTES 0' > "$rx/events"
+stat() {
+    case "$*" in
+      *events) echo 0:600:1 ;;
+      *rx-fake) echo 0:700 ;;
+      *exe) echo "$ino" ;;
+      *engine) echo 1:42 ;;
+      *) return 1 ;;
+    esac
+}
+if hardware_ready; then exit 71; fi
+trial=$(sha256sum "$rx/events" | cut -d' ' -f1)
+hardware_ready
+target=alpha6
+if hardware_ready; then exit 72; fi
+target=stock
+echo changed >> "$rx/events"
+if hardware_ready; then exit 73; fi
+sed -i '$d' "$rx/events"
+hardware_ready
+dumpsys() { echo "mWakefulness=$mode"; }
+display_off() { [ "$off" = yes ]; }
+off=yes
+for mode in Dozing Asleep; do screen_off; done
+off=no
+if screen_off; then exit 74; fi
+off=yes
+mode=Awake
+if screen_off; then exit 75; fi
+boot_id() { echo before; }
+echo before > start-boot-id
+echo example > stock-trial-used/ticket
+echo 45 > pid
+echo 46 > engine.pid
+echo 77 > birth
+echo RUNNING > state
+printf '%s\n' 'STOCK V8 SHA256 VERIFIED' 'READY STOCK V8 UART' 'WAIT_BOOT_MARKER' 'BOOT_MARKER VERIFIED' 'WAIT_ARM' > run.log
+power() { [ "$scenario" != power ]; }
+awake() { [ "$scenario" != asleep ]; }
+paused() { [ "$scenario" != restart ]; }
+owners_match() { [ "$1" = 46 ] && [ "$scenario" != competitor ]; }
+cut() {
+    case "$*" in
+      *"/proc/46/stat") echo 45 ;;
+      *"/proc/45/stat") echo 77 ;;
+      *) command cut "$@" ;;
+    esac
+}
+ino=1:42
+authorize_trial() {
+    case authorize in
+    authorize)
+"""
+trial_end=r"""
+    esac
+}
+for scenario in competitor swapped restart power asleep prior missing; do
+    ino=1:42
+    case "$scenario" in
+      swapped) ino=1:43 ;;
+      prior) echo other > stock-trial-used/ticket ;;
+      missing) echo example > stock-trial-used/ticket; echo PARTIAL >> run.log ;;
+    esac
+    if (authorize_trial); then exit 76; fi
+    [ ! -e arm ] && [ ! -d authorization-used ] || exit 77
+done
+sed -i '$d' run.log
+scenario=approved
+authorize_trial
+[ -f arm ] && [ -d authorization-used ] || exit 78
+if (authorize_trial); then exit 79; fi
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    result=subprocess.run([bash,"-s"],cwd=tmp,text=True,capture_output=True,
+                          input=trial_guards+trial_case+auth+trial_end)
+    assert result.returncode==0,(result.returncode,result.stdout,result.stderr[-700:])
+print("PASS stock-only receipt, OFF, owner identity, power, marker and single authorization")

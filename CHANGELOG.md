@@ -2,6 +2,8 @@
 
 ## v0.1.0-alpha · unreleased
 
+- Verified bootloader detection in a receive-only session on one Elite. Added a private stock restore trial with a single-use ticket, readiness tone and explicit manual authorization. Standard builds retain the write interlock.
+
 - Separate expected vendor UART baseline from transfer exclusivity; require recorded release and confirmed reboot for restored ownership. Physical interlocks unchanged.
 
 - Retired both physical wake probe launchers after GameWindow failures on the reference Elite. Reject conflicting recovery reports.

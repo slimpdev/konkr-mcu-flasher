@@ -20,7 +20,7 @@ public final class MainActivity extends Screen {
     Button install,restore,alpha,backup,select,authorize,check,test;
     ProgressBar bar;
     Session live;
-    boolean foreground, busy, prompted;
+    boolean foreground, busy, prompted, submitted;
     final Handler timer=new Handler(Looper.getMainLooper());
     final Runnable monitor=()->refresh();
 
@@ -38,8 +38,9 @@ public final class MainActivity extends Screen {
         stretch(brand);
         brand.setPadding(dp(12),0,0,0);
         text(brand,"KONKR MCU Flasher",26,WHITE);
-        text(brand,"Community Edition   ·   v0.1.0-alpha"+(wide?"":"   ·   Diagnostic build"),13,TEXT);
-        if(wide) badge(header,"Diagnostic build");
+        String mode=backend.trialBuild()?"Stock v8 trial":"Diagnostic build";
+        text(brand,"Community Edition   ·   v0.1.0-alpha"+(wide?"":"   ·   "+mode),13,TEXT);
+        if(wide) badge(header,mode);
         LinearLayout row=columns();
         LinearLayout left=card(row), right=card(row);
         text(left,"Device",20,WHITE);
@@ -67,7 +68,7 @@ public final class MainActivity extends Screen {
         select=action(right,"Import original firmware",true,v->document(IMPORT,null));
         install=action(right,"Install community firmware",false,v->prepare(false));
         restore=action(right,"Restore original firmware",false,v->prepare(true));
-        text(right,"Writes locked. No verified bootloader exit without a transfer.",13,AMBER);
+        text(right,backend.trialBuild()?"One supervised stock restore only. Alpha 6 installation is locked.":"Writes locked. Diagnostic build.",13,AMBER);
         LinearLayout session=card(page);
         if(backend.active() || backend.dryActive()) {
             page.removeView(session);
@@ -87,7 +88,7 @@ public final class MainActivity extends Screen {
         session.addView(bar);
         authorize=action(session,"Authorize physical write",true,v->confirm("Write "+target()+" now?",
             "The bootloader was detected. Release all buttons and keep external power connected. This can disable the controller. Authorization expires after 45 seconds.",
-            "Write "+target(),()->work(()->{ backend.authorize(); return Backend.WARNING; })));
+            "Write "+target(),this::authorizeOnce));
         LinearLayout tools=box();
         tools.setOrientation(row.getOrientation());
         page.addView(tools);
@@ -118,7 +119,7 @@ public final class MainActivity extends Screen {
         boolean active=backend.active(), verified=backend.verified();
         boolean ok=!busy && !active && verified && backend.checks.blockers().isEmpty();
         boolean rehearsing=backend.dryActive();
-        if(rehearsing) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if(rehearsing || (active && live!=null && (live.state==WAIT_SCREEN || live.state==UART_READY))) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         ok=ok && !rehearsing;
         root.setText(backend.checks.root?"Verified via xsu":backend.diagnostics.root.label);
@@ -133,12 +134,12 @@ public final class MainActivity extends Screen {
         enable(select,!active && !busy && !rehearsing);
         enable(alpha,verified && !active && !busy);
         enable(backup,verified && !active && !busy);
-        enable(install,ok);
-        enable(restore,ok);
+        enable(install,false);
+        enable(restore,ok && backend.checks.mobileValidated);
         enable(test,!rehearsing && !busy && (!active || live!=null && live.calibrationAllowed()));
         bar.setVisibility(active?View.VISIBLE:View.GONE);
         authorize.setVisibility(active && live!=null && live.state==WAITING_FOR_WRITE_AUTHORIZATION?View.VISIBLE:View.GONE);
-        enable(authorize,!busy);
+        enable(authorize,!submitted);
         if(active) {
             String message="Session status unknown. "+Backend.WARNING;
             if(live!=null) {
@@ -147,7 +148,12 @@ public final class MainActivity extends Screen {
                     +live.count+" / 1010 blocks acknowledged  \u2022  "+(live.count*100/1010)+"%\n";
                 if(live.calibrationAllowed()) message+="Check the controller before completing this session.";
                 else if(live.state==TRANSFER_CONFIRMED) message+="Transfer confirmed without Flash readback. UART released. Verify restart and test the controller. Keep power connected.";
-                else if(live.state==PREPARING) message+="Waiting for the validated screen-off sequence. Keep power connected.";
+                else if(live.state==PREPARING) message+="Keep the screen on. Preparing services. Do not press any shortcut.";
+                else if(live.state==WAIT_SCREEN) message+="Turn the screen off now. Wait for the double beep. No beep means stop.";
+                else if(live.state==UART_READY || live.state==WAITING_FOR_BOOTLOADER)
+                    message+="Use Navigation only after the double beep. Never repeat the shortcut.";
+                else if(live.state==WAITING_FOR_WRITE_AUTHORIZATION)
+                    message+="Bootloader detected. Release all controls. Confirm within 45 seconds. Keep USB connected.";
                 else message+=Backend.WARNING;
             }
             progress.setText(message);
@@ -155,11 +161,11 @@ public final class MainActivity extends Screen {
     }
 
     @Override protected void onResume() { super.onResume(); foreground=true; refresh(); }
-    @Override protected void onPause() { foreground=false; timer.removeCallbacks(monitor); super.onPause(); }
+    @Override protected void onPause() { foreground=false; if(!backend.active()) timer.removeCallbacks(monitor); super.onPause(); }
 
     void refresh() {
         timer.removeCallbacks(monitor);
-        if(!foreground || busy) return;
+        if((!foreground && !backend.active()) || busy) return;
         if(backend.dryActive() && !backend.active()) {
             busy=true;
             Backend.IO.execute(()->{
@@ -190,12 +196,39 @@ public final class MainActivity extends Screen {
             Session current=result;
             runOnUiThread(()->{
                 busy=false;
-                if(!foreground || isDestroyed()) return;
+                if(isDestroyed()) return;
                 live=current;
+                if(current!=null && current.state==UART_READY) backend.signalReady();
+                if(!foreground) {
+                    if(current==null || current.state==PREPARING || current.state==WAIT_SCREEN ||
+                        current.state==WAITING_FOR_BOOTLOADER || current.state==UART_READY)
+                        timer.postDelayed(monitor,700);
+                    return;
+                }
                 render();
                 if(current!=null && current.calibrationAllowed()) {
                     if(!prompted) { prompted=true; calibration(true); }
                 } else timer.postDelayed(monitor,current==null?3500:900);
+            });
+        });
+    }
+
+    void authorizeOnce() {
+        if(submitted || !foreground || live==null || live.state!=WAITING_FOR_WRITE_AUTHORIZATION) return;
+        submitted=true;
+        enable(authorize,false);
+        // Serialize behind any in-flight status read. The backend revalidates the
+        // live ticket and the root worker enforces its original 45 second limit.
+        Backend.IO.execute(()->{
+            boolean accepted;
+            try { backend.authorize(); accepted=true; }
+            catch(Exception e) { accepted=false; }
+            boolean acknowledged=accepted;
+            runOnUiThread(()->{
+                if(isDestroyed()) return;
+                if(!acknowledged && foreground)
+                    info("Authorization unconfirmed",Backend.WARNING+" Check the current session.");
+                if(!busy) refresh();
             });
         });
     }
@@ -238,7 +271,7 @@ public final class MainActivity extends Screen {
     }
     void prepare(boolean stock) {
         String name=stock?"original stock v8":"community Alpha 6";
-        confirm("Prepare "+name+"?","This reserves the UART and changes temporary power settings. A second confirmation is required after bootloader detection. Vendor recovery is not guaranteed.",
+        confirm("Prepare "+name+"?","One attempt. Keep USB connected and media audio audible. Wait for the screen-off prompt. Only after the double beep, hold Navigation above the left stick for 2 seconds, press Power once and release Navigation 3 seconds later. No beep means stop. You must confirm again before writing. A failed transfer can disable the controller.",
             "Prepare",()->work(()->{backend.prepare(stock); return "Preparation requested."; }));
     }
 
@@ -294,7 +327,7 @@ public final class MainActivity extends Screen {
         text(body,"If an operation is interrupted, reopen the same session and save its journal. Contact the maintainer and AYANEO before changing anything.",16,WHITE);
         text(body,"Stock restore requires a working controller and a known state. Vendor recovery is not guaranteed.",15,TEXT);
         text(body,"Bootloader controls  /  Reference only",17,WHITE);
-        text(body,"Do not enter the bootloader. This build cannot safely return the controller to normal operation.",15,AMBER);
+        text(body,"Never enter firmware mode outside a supervised session. Wait for the ready signal.",15,AMBER);
         text(body,"Navigation is above the left stick. Tap the guide to enlarge it.",14,ACCENT);
         body.addView(new ButtonMap(this,true));
         popup("Recovery guide",body,"Close",null,null);
@@ -393,10 +426,10 @@ public final class MainActivity extends Screen {
     void about() {
         LinearLayout layout=box();
         text(layout,"KONKR MCU Flasher",20,WHITE);
-        text(layout,"v0.1.0-alpha  ·  Diagnostic build",15,ACCENT);
+        text(layout,"v0.1.0-alpha  ·  "+(backend.trialBuild()?"Stock v8 trial":"Diagnostic build"),15,ACCENT);
         text(layout,"Community firmware v8.1 Alpha 6",15,WHITE);
         text(layout,"Independent controller diagnostics and local firmware preparation for Pocket FIT Elite. All features are free. No ads or telemetry.",16,TEXT);
-        text(layout,"Physical writes are locked pending validation.",13,AMBER);
+        text(layout,backend.trialBuild()?"Stock v8 only. Supervised test build.":"Physical writes are locked pending validation.",13,AMBER);
         String repo="https://github.com/slimpdev/konkr-mcu-flasher";
         action(layout,"MIT License",false,v->open(repo+"/blob/main/LICENSE"));
         action(layout,"GitHub",false,v->open(repo));

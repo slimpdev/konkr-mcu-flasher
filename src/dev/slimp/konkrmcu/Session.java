@@ -6,13 +6,13 @@ import java.util.List;
 /** Reconstruct from the root ticket and its transcript, never from a saved UI screen. */
 public final class Session {
     public enum State {
-        IDLE, COMPATIBILITY_CHECK, IMAGE_VERIFIED, PREPARING, WAITING_FOR_BOOTLOADER,
+        IDLE, COMPATIBILITY_CHECK, IMAGE_VERIFIED, PREPARING, WAIT_SCREEN, UART_READY, WAITING_FOR_BOOTLOADER,
         WAITING_FOR_WRITE_AUTHORIZATION, WRITING, TRANSFER_CONFIRMED,
         CONTROLLER_CHECK_REQUIRED, COMPLETED, FAILED, RECOVERY_REQUIRED
     }
 
     public static final class Checks {
-        public boolean platform, root, helper, uart, uartBaseline, powered, input, recovery,
+        public boolean platform, root, helper, uart, uartBaseline, powered, input, backupVerified,
             mobileValidated, image, idle;
         public boolean hardware;
         public int battery = -1;
@@ -26,7 +26,7 @@ public final class Session {
             if (!uart) why.add("UART unavailable or unconfirmed.");
             else if (!uartBaseline) why.add("Expected GameWindow UART ownership and service baseline unconfirmed.");
             if (!input) why.add("Controller operation unconfirmed.");
-            if (!recovery) why.add("Vendor recovery unverified.");
+            if (!backupVerified) why.add("Independent stock backup unconfirmed.");
             if (!idle) why.add("Prior session unresolved or unknown.");
             if (!powered || battery < 60 || battery > 100) why.add("Connect USB or AC power and charge to at least 60%.");
             if (!image) why.add("Import exact stock v8.");
@@ -48,6 +48,10 @@ public final class Session {
         if (!report.invalid) {
             if (status.equals("PREPARING") && log.isEmpty()) {
                 s = State.PREPARING;
+            } else if (status.equals("WAIT_SCREEN") && log.isEmpty() && stock) {
+                s=State.WAIT_SCREEN;
+            } else if (status.equals("UART_READY") && stock && report.lines==3 && log.endsWith("\n")) {
+                s=State.UART_READY;
             } else if (report.complete && log.endsWith("\n") &&
                     (status.equals("FINISHED 0 FREE") || (restarted && status.equals("FINISHED 0 RESTORED")))) {
                 s = restarted && controller ? State.CONTROLLER_CHECK_REQUIRED : State.TRANSFER_CONFIRMED;
