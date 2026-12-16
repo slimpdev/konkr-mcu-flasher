@@ -1,10 +1,10 @@
 # KONKR MCU Flasher · Community Edition
 
-**v0.1.0-alpha · diagnostic build · physical installation and rollback locked**
+**v0.1.0-alpha · local community candidate · CI builds are diagnostic only**
 
 This unofficial Android app prepares the v8.1 Alpha 6 SPI stability fix for the KONKR Pocket FIT Elite using the exact KR02 B stock v8 application image. The two-byte change runs inside the controller. It applies no Android input filter and could affect controller behavior under both Android and Linux. The existing [Input Fix](https://github.com/slimpdev/konkr-pocket-fit-input-fix) is a separate project with different risks.
 
-**A failed MCU write can disable the controller.** The previous desktop workflow was tried on one handheld. [On-device diagnostics](docs/Hardware-validation.md) worked on one Elite. Physical installation and recovery through Android remain untested. Do not enter the bootloader for this test build.
+**A failed MCU write can disable the controller.** On one Pocket FIT Elite, the owner completed a supervised stock v8 restore and an Alpha 6 installation from separate Android trial builds. Both controller tests passed. The combined candidate has been checked through its confirmation dialogs without a further transfer. See [hardware validation](docs/Hardware-validation.md) for limitations.
 
 ## Project structure
 
@@ -16,6 +16,10 @@ This unofficial Android app prepares the v8.1 Alpha 6 SPI stability fix for the 
 | Evidence and validation | [Research](docs/Research.md), [tests](tests), [test results](TEST-RESULTS.txt) |
 
 The Android app and MCU firmware have independent versions. This repository builds without a checkout of Input Fix. Its original five MCU commits were extracted from [the preview branch](https://github.com/slimpdev/konkr-pocket-fit-input-fix/tree/29e8fc20e2d1cc73d33a94a756790b6b5d4b9237/mcu-android). Each imported commit records its source revision.
+
+## Choose the right build
+
+The **Community alpha** candidate includes both **Install community firmware** and **Restore original firmware**. Both require a working controller, the original application image, a verified backup and a fresh compatibility check. Read [Installation](docs/Installation.md) before starting. Never use a stock restore as an automatic response to an interrupted transfer.
 
 ## Try the diagnostic build
 
@@ -30,7 +34,7 @@ See [Recovery](docs/Recovery.md), [FAQ](docs/FAQ.md), [Technical research](docs/
 
 ## What the test build can verify
 
-The home screen shows separate results for device checks, vendor root, the private helper, UART ownership, firmware and power. **Not checked** means evidence is missing. **Action required** identifies a step you can take. The expected running GameWindow owner is a valid preflight baseline; exclusive access must be verified separately during an operation. Unknown ownership remains blocking. Physical writes remain locked.
+The home screen shows separate results for device checks, vendor root, the private helper, UART ownership, firmware and power. **Not checked** means evidence is missing. **Action required** identifies a step you can take. The expected running GameWindow owner is a valid preflight baseline; exclusive access must be verified separately during an operation. Unknown ownership remains blocking. CI packages block physical writes.
 
 The controller test shows raw stick position, trigger travel and RT peak. Start with both triggers released. Follow the prompts through a right-stick sweep, full travel, button presses and release. A quiet RT alone cannot enable confirmation.
 
@@ -42,7 +46,7 @@ The controller test shows raw stick position, trigger travel and RT peak. Start 
 
 ## Controller guides
 
-Open **Controller calibration** or **Recovery guide** and tap the illustration to enlarge it. The left Navigation button is above the left stick. The lower drawing looks down at the top edge. The firmware-mode guide is for identifying controls only. **Do not perform its steps with this build.** No ready signal is issued.
+Open **Controller calibration** or **Recovery guide** and tap the illustration to enlarge it. The left Navigation button is above the left stick. The lower drawing looks down at the top edge. The community candidate also shows the guide before either preparation. Tap to enlarge it. Viewing the guide never starts an update. Only follow the firmware-mode sequence when an active preparation gives its double beep.
 
 [Calibration reset](assets/calibration.png) · [Firmware-mode reference](assets/firmware-mode.png) · [Application image layout](docs/Flash-layout.md)
 
@@ -50,7 +54,7 @@ Open **Controller calibration** or **Recovery guide** and tap the illustration t
 
 One supervised service-only check observed six display-off samples in Dozing with no listed UART owner. The controller worked after restoration. The test did not open the port or enter firmware mode. The former exclusive wake test remains retired after two GameWindow crashes. See [hardware validation](docs/Hardware-validation.md) and [ownership history](docs/Ownership.md).
 
-A supervised receive-only test detected the bootloader on one Elite. The owner reported normal input after a screen cycle. A private one-use stock v8 trial is pending. Both physical operations remain locked in standard builds. See [trial evidence and release gates](docs/Hardware-validation.md).
+A supervised receive-only test detected the bootloader on one Elite. The owner reported normal input after a screen cycle. The stock and Alpha 6 trial logs each contained 1,010 ordered acknowledgements, quit, normal startup and a clean exit. Neither was a Flash readback. See [trial evidence and release gates](docs/Hardware-validation.md).
 
 ## Support Development
 

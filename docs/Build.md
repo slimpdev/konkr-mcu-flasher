@@ -43,7 +43,13 @@ Run tests/android_smoke.py only on a disposable Android 35 x86_64 emulator. It u
 
 ## Private validation
 
-The normal build embeds a disabled policy. CI refuses a private trial configuration. The supervised stock build binds to a pre-existing, verified receive log on the reference console and requires the original stock file at build time. Never distribute a private trial package or its receipt. A release must have a separate, reviewed compatibility policy.
+The normal build embeds a disabled policy. CI refuses a private trial configuration. The supervised stock build binds to a pre-existing, verified receive log on the reference console and requires the original stock file at build time. Never distribute a private trial package or its receipt. The local combined build requires the exact original and candidate binaries, the PC 0.13.0 transcript, the stock Android transcript and the Alpha 6 Android transcript in that order. Run the following in a private environment with MCU_COMMUNITY set to 1 and both trial variables unset.
+
+```sh
+python build.py /private/stock.bin /private/alpha6.bin /private/pc.log /private/android-stock.log /private/android-alpha.log
+```
+
+The build checks both helper digests and replays all transcripts offline. No private transcript, ticket, device identifier or firmware image is packaged. The combined build uses the validated platform profile, a separate verified backup, a fresh operation record and per-session authorization for either target. Its local key is for testing only. CI rejects this profile.
 
 ## Distribution
 

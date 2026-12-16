@@ -23,6 +23,18 @@ public final class OfflineTest {
                 require(Session.read(status,raw,false,true,true).state==Session.State.RECOVERY_REQUIRED,
                     "reference log alone cannot clear "+status);
         }
+        if(args.length>=4) {
+            String stockLog=new String(Files.readAllBytes(Paths.get(args[3])),StandardCharsets.UTF_8);
+            require(Session.read("FINISHED 0 RESTORED",stockLog,true,true,true).calibrationAllowed(),
+                "stock trial transcript complete");
+            require(!TransferReport.parse(stockLog,false).complete,"stock log cannot prove Alpha 6");
+        }
+        if(args.length>=5) {
+            String alpha=new String(Files.readAllBytes(Paths.get(args[4])),StandardCharsets.UTF_8);
+            Session session=Session.read("FINISHED 0 RESTORED",alpha,false,true,true);
+            require(session.calibrationAllowed() && session.count==1010,"physical Alpha 6 after reboot");
+            require(!Session.read("FINISHED 0 RESTORED",alpha,true,true,true).calibrationAllowed(),"wrong ticket rejected");
+        }
         require(!TransferReport.valid("ACKS_VERIFIED 1010\nEXIT_CODE 0"),"summary-only false positive rejected");
     }
 }

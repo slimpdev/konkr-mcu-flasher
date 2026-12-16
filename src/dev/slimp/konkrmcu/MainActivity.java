@@ -14,7 +14,7 @@ import static dev.slimp.konkrmcu.Session.State.*;
 public final class MainActivity extends Screen {
     static final int IMPORT=1, EXPORT=2, REVIEW=3, LOG=4, BACKUP=5;
     TextView root,compat,firmware,progress,summary;
-    Button details,dry;
+    Button details,dry,resumeVendor;
     String dryState="";
     boolean showResults;
     Button install,restore,alpha,backup,select,authorize,check,test;
@@ -38,7 +38,7 @@ public final class MainActivity extends Screen {
         stretch(brand);
         brand.setPadding(dp(12),0,0,0);
         text(brand,"KONKR MCU Flasher",26,WHITE);
-        String mode=backend.trialBuild()?"Stock v8 trial":"Diagnostic build";
+        String mode=backend.communityBuild()?"Community alpha":backend.alphaTrial()?"Alpha 6 trial":backend.trialBuild()?"Stock v8 trial":"Diagnostic build";
         text(brand,"Community Edition   ·   v0.1.0-alpha"+(wide?"":"   ·   "+mode),13,TEXT);
         if(wide) badge(header,mode);
         LinearLayout row=columns();
@@ -68,7 +68,7 @@ public final class MainActivity extends Screen {
         select=action(right,"Import original firmware",true,v->document(IMPORT,null));
         install=action(right,"Install community firmware",false,v->prepare(false));
         restore=action(right,"Restore original firmware",false,v->prepare(true));
-        text(right,backend.trialBuild()?"One supervised stock restore only. Alpha 6 installation is locked.":"Writes locked. Diagnostic build.",13,AMBER);
+        text(right,backend.communityBuild()?"Both operations require verified stock, a backup and two manual confirmations.":backend.alphaTrial()?"One supervised Alpha 6 installation only. Stock restore is locked.":backend.trialBuild()?"One supervised stock restore only. Alpha 6 installation is locked.":"Writes locked. Diagnostic build.",13,AMBER);
         LinearLayout session=card(page);
         if(backend.active() || backend.dryActive()) {
             page.removeView(session);
@@ -81,7 +81,7 @@ public final class MainActivity extends Screen {
         summary.setGravity(Gravity.END);
         progress=text(session,b==null?"Check compatibility or import your original stock v8 file.":b.getString("message","No operation in progress."),15,TEXT);
         if((b==null || b.getBoolean("observing")) && !backend.dryResult().isEmpty() && !backend.active())
-            progress.setText(dryMessage(backend.dryResult()));
+            progress.setText(instructions(dryMessage(backend.dryResult()),0));
         details=action(session,"View check results",false,v->results());
         bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         bar.setMax(1010);
@@ -89,6 +89,15 @@ public final class MainActivity extends Screen {
         authorize=action(session,"Authorize physical write",true,v->confirm("Write "+target()+" now?",
             "The bootloader was detected. Release all buttons and keep external power connected. This can disable the controller. Authorization expires after 45 seconds.",
             "Write "+target(),this::authorizeOnce));
+        resumeVendor=action(session,"Open AYASettings",false,v->{
+            if(!backend.active() || live==null || live.state!=VENDOR_RESTART_REQUIRED) return;
+            try {
+                startActivity(new Intent(Intent.ACTION_MAIN).setClassName("com.ayaneo.settings",
+                    "com.ayaneo.settings.ui.global.MainActivity"));
+            } catch(ActivityNotFoundException | SecurityException e) {
+                info("AYASettings","Open AYASettings manually, then return to Flasher. Do not start another update.");
+            }
+        });
         LinearLayout tools=box();
         tools.setOrientation(row.getOrientation());
         page.addView(tools);
@@ -125,7 +134,18 @@ public final class MainActivity extends Screen {
         root.setText(backend.checks.root?"Verified via xsu":backend.diagnostics.root.label);
         compat.setText(ok?"Ready":active?"Session open":backend.diagnostics.checked?"Blocked":"Not checked");
         compat.setTextColor(ok?GREEN:backend.diagnostics.checked?AMBER:TEXT);
-        summary.setText(active?"In progress":rehearsing?"Dry run":busy?"Checking…":backend.diagnostics.checked?"Checks complete":"Idle");
+        String caption=rehearsing?"Dry run":busy?"Checking…":backend.diagnostics.checked?"Checks complete":"Idle";
+        if(active) {
+            caption=live==null?"Checking session":"In progress";
+            if(live!=null) switch(live.state) {
+                case CONTROLLER_CHECK_REQUIRED: caption="Test controller"; break;
+                case VENDOR_RESTART_REQUIRED: caption="Resume services"; break;
+                case RECOVERY_REQUIRED: caption="Check required"; break;
+                case TRANSFER_CONFIRMED: caption="Transfer confirmed"; break;
+                default: break;
+            }
+        }
+        summary.setText(caption);
         details.setVisibility(backend.diagnostics.checked && !active?View.VISIBLE:View.GONE);
         firmware.setText(verified?"Stock v8 saved  ·  Both SHA-256 checks passed":"Stock v8 required  ·  Select a binary or vendor ZIP");
         firmware.setTextColor(verified?GREEN:TEXT);
@@ -134,9 +154,10 @@ public final class MainActivity extends Screen {
         enable(select,!active && !busy && !rehearsing);
         enable(alpha,verified && !active && !busy);
         enable(backup,verified && !active && !busy);
-        enable(install,false);
-        enable(restore,ok && backend.checks.mobileValidated);
+        enable(install,ok && backend.checks.mobileValidated && backend.permits(false));
+        enable(restore,ok && backend.checks.mobileValidated && backend.permits(true));
         enable(test,!rehearsing && !busy && (!active || live!=null && live.calibrationAllowed()));
+        resumeVendor.setVisibility(active && live!=null && live.state==VENDOR_RESTART_REQUIRED?View.VISIBLE:View.GONE);
         bar.setVisibility(active?View.VISIBLE:View.GONE);
         authorize.setVisibility(active && live!=null && live.state==WAITING_FOR_WRITE_AUTHORIZATION?View.VISIBLE:View.GONE);
         enable(authorize,!submitted);
@@ -147,17 +168,29 @@ public final class MainActivity extends Screen {
                 message=target()+" \u2022 "+live.state.name().toLowerCase(java.util.Locale.ENGLISH).replace('_',' ')+"\n"
                     +live.count+" / 1010 blocks acknowledged  \u2022  "+(live.count*100/1010)+"%\n";
                 if(live.calibrationAllowed()) message+="Check the controller before completing this session.";
-                else if(live.state==TRANSFER_CONFIRMED) message+="Transfer confirmed without Flash readback. UART released. Verify restart and test the controller. Keep power connected.";
+                else if(live.state==VENDOR_RESTART_REQUIRED) message+="Open AYASettings once, then return here. Do not start another update.";
+                else if(live.state==TRANSFER_CONFIRMED && backend.restarted())
+                    message+="Android restarted. Waiting for the built-in controller. Keep USB connected and do not retry.";
+                else if(live.state==TRANSFER_CONFIRMED) message+="Transfer confirmed without Flash readback. Keep USB connected. Restart Android once, then reopen Flasher to test the controller.";
                 else if(live.state==PREPARING) message+="Keep the screen on. Preparing services. Do not press any shortcut.";
                 else if(live.state==WAIT_SCREEN) message+="Turn the screen off now. Wait for the double beep. No beep means stop.";
                 else if(live.state==UART_READY || live.state==WAITING_FOR_BOOTLOADER)
                     message+="Use Navigation only after the double beep. Never repeat the shortcut.";
                 else if(live.state==WAITING_FOR_WRITE_AUTHORIZATION)
                     message+="Bootloader detected. Release all controls. Confirm within 45 seconds. Keep USB connected.";
+                else if(live.state==WRITING) message+="Keep USB connected and the screen on. Do not press Power or restart.";
                 else message+=Backend.WARNING;
             }
-            progress.setText(message);
+            progress.setText(instructions(message,message.lastIndexOf('\n')+1));
         }
+    }
+
+    private CharSequence instructions(String value,int start) {
+        android.text.SpannableString label=new android.text.SpannableString(value);
+        int flags=android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE;
+        label.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),start,value.length(),flags);
+        label.setSpan(new android.text.style.ForegroundColorSpan(ACCENT),start,value.length(),flags);
+        return label;
     }
 
     @Override protected void onResume() { super.onResume(); foreground=true; refresh(); }
@@ -176,7 +209,7 @@ public final class MainActivity extends Screen {
                     busy=false;
                     // The observer can finish while the keyguard covers this Activity.
                     if(isDestroyed()) return;
-                    progress.setText(dryMessage(dryState));
+                    progress.setText(instructions(dryMessage(dryState),0));
                     render();
                     if(foreground && backend.dryActive()) timer.postDelayed(monitor,1800);
                 });
@@ -184,8 +217,12 @@ public final class MainActivity extends Screen {
             return;
         }
         if(!backend.active()) {
-            if(live!=null) progress.setText("Controller check complete. Original power settings restored.");
+            if(live!=null) progress.setText(live.state==FAILED?
+                "Preparation stopped before the transfer engine started. Settings and services restored. Test the controller and check compatibility again.":
+                "Controller check complete. Original power settings restored.");
             live=null;
+            prompted=false;
+            submitted=false;
             render();
             return;
         }
@@ -198,6 +235,7 @@ public final class MainActivity extends Screen {
                 busy=false;
                 if(isDestroyed()) return;
                 live=current;
+                if(current!=null && (current.state==COMPLETED || current.state==FAILED)) { refresh(); return; }
                 if(current!=null && current.state==UART_READY) backend.signalReady();
                 if(!foreground) {
                     if(current==null || current.state==PREPARING || current.state==WAIT_SCREEN ||
@@ -266,13 +304,34 @@ public final class MainActivity extends Screen {
 
     void confirm(String title,String message,String yes,Runnable apply) {
         LinearLayout body=box();
-        text(body,message,16,AMBER);
+        TextView prompt=text(body,message,16,AMBER);
+        if(yes.startsWith("Write ") || yes.equals("Start dry run")) prompt.setText(instructions(message,0));
         popup(title,body,yes,apply,"Decline");
     }
     void prepare(boolean stock) {
         String name=stock?"original stock v8":"community Alpha 6";
-        confirm("Prepare "+name+"?","One attempt. Keep USB connected and media audio audible. Wait for the screen-off prompt. Only after the double beep, hold Navigation above the left stick for 2 seconds, press Power once and release Navigation 3 seconds later. No beep means stop. You must confirm again before writing. A failed transfer can disable the controller.",
-            "Prepare",()->work(()->{backend.prepare(stock); return "Preparation requested."; }));
+        LinearLayout body=box();
+        boolean split=wide && getResources().getConfiguration().screenWidthDp>=760;
+        LinearLayout steps=body,guide=box();
+        if(split) {
+            LinearLayout panels=row(body);
+            steps=box();
+            panels.addView(steps);
+            panels.addView(guide);
+            stretch(steps);
+            stretch(guide);
+            steps.setPadding(0,0,dp(16),0);
+        }
+        text(steps,"A failed write can disable the controller. Keep USB connected and media volume audible.",15,AMBER);
+        text(steps,"1   Turn off the screen only when prompted.",16,ACCENT).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
+        text(steps,"2   Wait for the double beep. No beep means stop.",16,ACCENT).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
+        text(steps,"3   Hold Navigation for 2 seconds. Press Power once. Keep holding Navigation for 3 more seconds, then release.",16,ACCENT).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
+        text(steps,"Prepare starts one attempt. Writing requires a separate confirmation after bootloader detection.",14,WHITE);
+        if(!split) body.addView(guide,-1,-2);
+        guide.addView(new ButtonMap(this,true),-1,-2);
+        text(guide,"Navigation is above the left stick. Tap the guide to enlarge.",14,TEXT);
+        popup("Prepare "+name+"?",body,"Prepare",
+            ()->work(()->{backend.prepare(stock); return "Preparation requested.";}),"Decline",split?940:540);
     }
 
     void controller() { startActivity(new Intent(this,ControllerActivity.class)); }
@@ -287,7 +346,9 @@ public final class MainActivity extends Screen {
             return;
         }
         LinearLayout body=box();
-        text(body,"Test both sticks, buttons and LT / RT. Only if the range is wrong or a control fails, hold all four buttons together.",16,WHITE);
+        text(body,"Test both sticks, buttons and LT / RT. Skip the reset if they work.",16,ACCENT)
+            .setTypeface(REGULAR,android.graphics.Typeface.BOLD);
+        text(body,"Only if the range is wrong or a control fails, hold all four buttons together.",15,TEXT);
         text(body,"Tap the guide to enlarge it.",14,ACCENT);
         body.addView(new ButtonMap(this,false));
         LinearLayout keys=row(body);
@@ -386,6 +447,12 @@ public final class MainActivity extends Screen {
             }
             byte[] out=request==LOG?backend.log().getBytes(StandardCharsets.UTF_8):backend.image(request==BACKUP);
             try(OutputStream stream=getContentResolver().openOutputStream(uri,"wt")) { stream.write(out); }
+            if(request==BACKUP) {
+                backend.verifyBackup(uri);
+                backend.checks=new Session.Checks();
+                backend.diagnostics=new Diagnostics();
+                return "Stock v8 backup verified. Run Check compatibility again.";
+            }
             return "Export saved to your selected location.";
         });
     }
@@ -426,10 +493,10 @@ public final class MainActivity extends Screen {
     void about() {
         LinearLayout layout=box();
         text(layout,"KONKR MCU Flasher",20,WHITE);
-        text(layout,"v0.1.0-alpha  ·  "+(backend.trialBuild()?"Stock v8 trial":"Diagnostic build"),15,ACCENT);
+        text(layout,"v0.1.0-alpha  ·  "+(backend.communityBuild()?"Community alpha":backend.alphaTrial()?"Alpha 6 trial":backend.trialBuild()?"Stock v8 trial":"Diagnostic build"),15,ACCENT);
         text(layout,"Community firmware v8.1 Alpha 6",15,WHITE);
         text(layout,"Independent controller diagnostics and local firmware preparation for Pocket FIT Elite. All features are free. No ads or telemetry.",16,TEXT);
-        text(layout,backend.trialBuild()?"Stock v8 only. Supervised test build.":"Physical writes are locked pending validation.",13,AMBER);
+        text(layout,backend.communityBuild()?"Tested on one Elite. A failed transfer can disable the controller.":backend.alphaTrial()?"Alpha 6 only. Supervised test build.":backend.trialBuild()?"Stock v8 only. Supervised test build.":"Physical writes are locked pending validation.",13,AMBER);
         String repo="https://github.com/slimpdev/konkr-mcu-flasher";
         action(layout,"MIT License",false,v->open(repo+"/blob/main/LICENSE"));
         action(layout,"GitHub",false,v->open(repo));

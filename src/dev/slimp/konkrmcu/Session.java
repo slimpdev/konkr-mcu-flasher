@@ -8,7 +8,7 @@ public final class Session {
     public enum State {
         IDLE, COMPATIBILITY_CHECK, IMAGE_VERIFIED, PREPARING, WAIT_SCREEN, UART_READY, WAITING_FOR_BOOTLOADER,
         WAITING_FOR_WRITE_AUTHORIZATION, WRITING, TRANSFER_CONFIRMED,
-        CONTROLLER_CHECK_REQUIRED, COMPLETED, FAILED, RECOVERY_REQUIRED
+        VENDOR_RESTART_REQUIRED, CONTROLLER_CHECK_REQUIRED, COMPLETED, FAILED, RECOVERY_REQUIRED
     }
 
     public static final class Checks {
@@ -46,12 +46,18 @@ public final class Session {
         TransferReport report = TransferReport.parse(partial ? log.substring(0,log.lastIndexOf('\n')+1) : log,stock);
         State s = State.RECOVERY_REQUIRED;
         if (!report.invalid) {
-            if (status.equals("PREPARING") && log.isEmpty()) {
+            if (status.equals("CANCELLED_BEFORE_ENGINE") && log.isEmpty()) {
+                s=State.FAILED;
+            } else if (status.equals("PREPARING") && log.isEmpty()) {
                 s = State.PREPARING;
-            } else if (status.equals("WAIT_SCREEN") && log.isEmpty() && stock) {
+            } else if (status.equals("WAIT_SCREEN") && log.isEmpty()) {
                 s=State.WAIT_SCREEN;
-            } else if (status.equals("UART_READY") && stock && report.lines==3 && log.endsWith("\n")) {
+            } else if (status.equals("UART_READY") && report.lines==3 && log.endsWith("\n")) {
                 s=State.UART_READY;
+            } else if (report.complete && log.endsWith("\n") && restarted && status.equals("CLOSED")) {
+                s=State.COMPLETED;
+            } else if (report.complete && log.endsWith("\n") && restarted && status.equals("FINISHED 0 SETTINGS")) {
+                s=State.VENDOR_RESTART_REQUIRED;
             } else if (report.complete && log.endsWith("\n") &&
                     (status.equals("FINISHED 0 FREE") || (restarted && status.equals("FINISHED 0 RESTORED")))) {
                 s = restarted && controller ? State.CONTROLLER_CHECK_REQUIRED : State.TRANSFER_CONFIRMED;

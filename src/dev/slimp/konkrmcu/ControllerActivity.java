@@ -109,7 +109,8 @@ public final class ControllerActivity extends Screen implements InputManager.Inp
         String note=pad.pending(device>=0,allowed);
         if(note.isEmpty()) note="Full range and required buttons observed. Confirm only if the controller works normally.";
         if(!note.contentEquals(hint.getText())) hint.setText(note);
-        hint.setTextColor(pad.firstSpike>=0?AMBER:TEXT);
+        hint.setTextColor(pad.firstSpike>=0?AMBER:ACCENT);
+        hint.setTypeface(REGULAR,Typeface.BOLD);
         enable(confirm,eligible());
         graph.postInvalidateOnAnimation();
     }

@@ -23,7 +23,16 @@ dir=$base/$token
 [ "$(getprop ro.build.display.id)" = 01.00_20260409_private_user ] || exit 4
 
 hardware_ready() {
-    [ "$trial" != disabled ] && [ "$target" = stock ] || return 1
+    if [ "$community" = enabled ]; then
+        [ "$trial" = disabled ] && [ "$stock_log" = disabled ] && backup_ready
+        return $?
+    fi
+    [ "$trial" != disabled ] || return 1
+    if [ "$stock_log" = disabled ]; then
+        [ "$target" = stock ] || return 1
+    else
+        [ "$target" = alpha6 ] && stock_closed || return 1
+    fi
     for rx in "$base"/rx-*; do
         [ -d "$rx" ] && [ ! -L "$rx" ] && [ "$(stat -c %u:%a "$rx")" = 0:700 ] || continue
         [ "$(cat "$rx/closed/ticket")" = "$(basename "$rx" | cut -c4-) rx" ] &&
@@ -40,6 +49,37 @@ hardware_ready() {
     return 1
 }
 trial=disabled
+stock_log=disabled
+community=disabled
+stock_digest=fd48a4b0852e3f888874cf1acce4ca2cfd7225ad3b40581e144d69a6a9f1e3cd
+# This copy survives app updates. A backup is never an authorization ticket.
+backup_ready() {
+    backup=$base/original-v8
+    if [ ! -e "$backup" ]; then
+        # A completed supervised stock restore already has a separate protected copy.
+        [ -f "$base/stock-trial-used/ticket" ] || return 1
+        prior=$(cat "$base/stock-trial-used/ticket") || return 1
+        echo "$prior" | grep -Eq '^[0-9a-f]{32}$' || return 1
+        [ "$(cat "$base/$prior/closed/ticket")" = "$prior stock" ] || return 1
+        backup=$base/$prior/input.bin
+    fi
+    [ -f "$backup" ] && [ ! -L "$backup" ] &&
+    [ "$(stat -c %u:%a:%h "$backup")" = 0:600:1 ] && verify "$backup" "$stock_digest"
+}
+stock_closed() {
+    prior=$(cat "$base/stock-trial-used/ticket") || return 1
+    echo "$prior" | grep -Eq '^[0-9a-f]{32}$' || return 1
+    prev=$base/$prior
+    [ ! -L "$prev" ] && [ "$(stat -c %u:%a "$prev")" = 0:700 ] &&
+    [ "$(cat "$prev/closed/ticket")" = "$prior stock" ] &&
+    [ -d "$prev/authorization-used" ] && [ ! -e "$prev/resume-pending" ] &&
+    [ "$(cat "$prev/state")" = FINISHED ] && [ "$(cat "$prev/exit_code")" = 0 ] &&
+    [ -s "$prev/start-boot-id" ] && [ "$(cat "$prev/start-boot-id")" = "$(cat "$prev/release-boot-id")" ] &&
+    [ "$(cat "$prev/services.log")" = SERVICES_RESTORED ] &&
+    [ ! -L "$prev/run.log" ] && [ "$(stat -c %u:%a:%h "$prev/run.log")" = 0:600:1 ] &&
+    verify "$prev/run.log" "$stock_log" &&
+    verify "$prev/input.bin" fd48a4b0852e3f888874cf1acce4ca2cfd7225ad3b40581e144d69a6a9f1e3cd
+}
 verify() {
     [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$2" ]
 }
@@ -63,15 +103,23 @@ package_ready() {
     echo "$pkg" | grep -Fxq "    versionName=$2" &&
     echo "$pkg" | grep -Eq 'User 0: .*installed=true .*stopped=false .*enabled=0 '
 }
-baseline() {
+window_ready() {
     [ "$(am get-current-user)" = 0 ] &&
-    package_ready "$aya" 1.1.109 && package_ready "$gw" 1.5.103 &&
-    pidof "$aya" >/dev/null && gwpid=$(pidof "$gw") &&
+    package_ready "$gw" 1.5.103 && gwpid=$(pidof "$gw") &&
     owners_match "$gwpid" || return 1
     services=$(dumpsys activity services "$gw") || return 1
     for component in WindowKeyEventService AyaAidlService NotificationService; do
         echo "$services" | grep -q "ServiceRecord.*\.$component " || return 1
     done
+}
+baseline() {
+    package_ready "$aya" 1.1.109 && pidof "$aya" >/dev/null && window_ready
+}
+settings_missing() {
+    ! pidof "$aya" >/dev/null && window_ready || return 1
+    details=$(timeout 5 dumpsys package "$aya") || return 1
+    echo "$details" | grep -Fxq '    versionName=1.1.109' &&
+    echo "$details" | grep -Eq 'User 0: .*installed=true .*enabled=0 '
 }
 paused() {
     processes=$(ps -A -o NAME) || return 1
@@ -130,6 +178,8 @@ finished_owner() {
     echo "$original" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || return 1
     if [ "$current" != "$original" ] && baseline >/dev/null; then
         echo RESTORED
+    elif [ "$current" != "$original" ] && settings_missing >/dev/null; then
+        echo SETTINGS
     elif quiet >/dev/null; then
         echo FREE
     else
@@ -174,7 +224,13 @@ engine_owner() {
     [ "$(stat -L -c %d:%i "/proc/$child/exe")" = "$expected" ]
 }
 trial_session() {
-    hardware_ready && [ "$(cat "$base/stock-trial-used/ticket")" = "$token" ] &&
+    hardware_ready || return 1
+    if [ "$community" = enabled ]; then
+        [ "$(cat "$base/active/ticket")" = "$token $target" ] &&
+        [ "$(cat operation)" = "$token $target" ] || return 1
+    else
+        [ "$(cat "$base/$target-trial-used/ticket")" = "$token" ] || return 1
+    fi
     current=$(boot_id) && [ "$current" = "$(cat start-boot-id)" ]
 }
 awake() {
@@ -189,6 +245,20 @@ restore() {
     if [ "$3" = null ]; then settings delete "$1" "$2" >/dev/null
     else settings put "$1" "$2" "$3"; fi
     [ "$(settings get "$1" "$2")" = "$3" ]
+}
+# Only the pre-engine EXIT traps can archive an attempt without a transfer.
+# Never infer cancellation from a missing process or a failed xsu call.
+abort_preparation() {
+    [ ! -e engine.start ] && [ ! -e engine.pid ] && [ ! -e run.log ] &&
+    [ ! -e authorization-used ] && [ ! -e arm ] && [ ! -e cancelled ] &&
+    [ "$(cat "$base/active/ticket")" = "$token $target" ] || return 1
+    echo PREPARE_FAILED > state || return 1
+    failed=0
+    restore global stay_on_while_plugged_in "$(cat stay)" || failed=1
+    restore system screen_off_timeout "$(cat timeout)" || failed=1
+    finish_services || failed=1
+    [ "$failed" = 0 ] && [ ! -e resume-pending ] || return 1
+    mv "$base/active" cancelled
 }
 if [ ! -e "$base" ]; then mkdir -m 700 "$base"; fi
 [ ! -L "$base" ] && [ "$(stat -c '%u:%a' "$base")" = 0:700 ] || exit 5
@@ -240,6 +310,15 @@ case "$verb" in
     [ "$(cat "$dir/closed/ticket")" = "$token $target" ] || exit 7
     cat "$dir/run.log"
     exit 0 ;;
+  backup)
+    [ "$community" = enabled ] && [ "$target" = stock ] && [ ! -e "$base/active" ] || exit 19
+    verify "$4/data" "$stock_digest" || exit 19
+    if [ ! -e "$base/original-v8" ]; then
+        mv -n "$4/data" "$base/original-v8" || exit 19
+    fi
+    backup_ready || exit 19
+    echo BACKED_UP
+    exit 0 ;;
   fixture)
     [ ! -e "$base/active" ] && [ -f "$4/data" ] && [ "$(stat -c %s "$4/data")" = 58568 ] || exit 19
     verify "$4/helper" "$5"
@@ -247,8 +326,12 @@ case "$verb" in
     exit 0 ;;
   probe)
     if [ ! -e "$base/active" ]; then echo IDLE; else echo ACTIVE; fi
-    if [ "$trial" != disabled ] && [ ! -e "$base/stock-trial-used" ] &&
-       (target=stock; hardware_ready); then echo STOCK_TRIAL; fi
+    if [ "$community" = enabled ]; then
+        echo COMMUNITY
+        if backup_ready; then echo STOCK_BACKUP; fi
+    elif [ "$stock_log" != disabled ]; then
+        if [ ! -e "$base/alpha6-trial-used" ] && (target=alpha6; hardware_ready); then echo ALPHA_TRIAL; fi
+    elif [ ! -e "$base/stock-trial-used" ] && (target=stock; hardware_ready); then echo STOCK_TRIAL; fi
     if [ -c /dev/ttyHS1 ]; then echo UART; else echo UART_MISSING; fi
     if baseline >/dev/null; then echo UART_BASELINE; else echo UART_UNCONFIRMED; fi
     if [ -r /data/system/aya/aya_firmware_local_version.conf ]; then echo CACHE; fi
@@ -268,8 +351,12 @@ case "$verb" in
     rmdir "$dir"
     exit 0 ;;
   prepare)
-    hardware_ready && power && baseline && [ ! -e "$base/stock-trial-used" ] || exit 6
-    [ "$5" = fbb976de780654810c167a7273e71e92022c10db007acf129d82a4ab5583d7d2 ] || exit 6
+    hardware_ready && power && baseline || exit 6
+    [ "$community" = enabled ] || [ ! -e "$base/$target-trial-used" ] || exit 6
+    case "$target:$5" in
+      stock:fbb976de780654810c167a7273e71e92022c10db007acf129d82a4ab5583d7d2|alpha6:93338c0d8b61c6932d6a2e61dab86da10460e2919c71a1498e799170c913dfd0) ;;
+      *) exit 6 ;;
+    esac
     [ ! -e "$dir" ] && [ ! -L "$dir" ] || exit 6
     mkdir "$base/active"
     printf '%s %s\n' "$token" "$target" > "$base/active/ticket"
@@ -284,20 +371,19 @@ case "$verb" in
     printf '%s\n' "$6" > worker.sha
     verify input.bin "$hash"
     chmod 700 engine
-    mkdir "$base/stock-trial-used"
-    echo "$token" > "$base/stock-trial-used/ticket"
+    if [ "$community" = enabled ]; then
+        (set -C; echo "$token $target" > operation)
+    else
+        mkdir "$base/$target-trial-used"
+        echo "$token" > "$base/$target-trial-used/ticket"
+    fi
     boot_id > start-boot-id
     settings get global stay_on_while_plugged_in > stay
     settings get system screen_off_timeout > timeout
     for f in stay timeout; do grep -Eq '^(null|[0-9]+)$' "$f"; done
     sync
     # Only the pre-launch owner may roll back a partial settings change.
-    undo_before_launch() {
-        restore global stay_on_while_plugged_in "$(cat stay)" || :
-        restore system screen_off_timeout "$(cat timeout)" || :
-        echo PREPARE_FAILED > state
-    }
-    trap undo_before_launch EXIT
+    trap abort_preparation EXIT
     settings put global stay_on_while_plugged_in 7
     settings put system screen_off_timeout 600000
     awake
@@ -312,22 +398,30 @@ case "$verb" in
     echo STARTED
     exit 0 ;;
 esac
-[ "$(cat "$base/active/ticket")" = "$token $target" ] || exit 7
 [ ! -L "$dir" ] && [ "$(stat -c %u:%a "$dir")" = 0:700 ] || exit 7
 cd "$dir"
+if [ "$verb" = status ] && [ ! -e "$base/active" ] && [ -f cancelled/ticket ] &&
+   [ "$(cat cancelled/ticket)" = "$token $target" ] && [ "$(cat state)" = PREPARE_FAILED ] &&
+   [ ! -e resume-pending ] && [ ! -e authorization-used ] && [ ! -e arm ] &&
+   [ ! -e engine.start ] && [ ! -e engine.pid ] && [ ! -e run.log ]; then
+    echo CANCELLED_BEFORE_ENGINE
+    exit 0
+fi
+if [ "$verb" = status ] && [ ! -e "$base/active" ] &&
+   [ -f closed/ticket ] && [ "$(cat closed/ticket)" = "$token $target" ] &&
+   [ ! -e resume-pending ] && boot_changed && [ "$(finished_owner)" = RESTORED ]; then
+    echo CLOSED
+    cat run.log
+    exit 0
+fi
+[ "$(cat "$base/active/ticket")" = "$token $target" ] || exit 7
 case "$verb" in
   worker)
     trap '' HUP
     [ "$(cat state)" = PREPARING ] && mkdir started || exit 8
     echo "$$" > pid
     cut -d" " -f22 /proc/$$/stat > birth
-    before_engine_failure() {
-        resume_services || echo RESTORE_UNCONFIRMED >> services.log
-        echo PREPARE_FAILED > state
-        restore global stay_on_while_plugged_in "$(cat stay)" || :
-        restore system screen_off_timeout "$(cat timeout)" || :
-    }
-    trap before_engine_failure EXIT
+    trap abort_preparation EXIT
     pause_services || exit 10
     echo WAIT_SCREEN > state
     attempts=30
@@ -398,7 +492,8 @@ case "$verb" in
     (set -C; : > arm)
     echo AUTHORIZED ;;
   complete)
-    boot_changed && finished_owner >/dev/null || exit 17
+    boot_changed && owner=$(finished_owner) || exit 17
+    case "$owner" in FREE|RESTORED) ;; *) exit 17 ;; esac
     [ ! -e closed ] && [ -d authorization-used ] || exit 17
     restore global stay_on_while_plugged_in "$(cat stay)"
     restore system screen_off_timeout "$(cat timeout)"

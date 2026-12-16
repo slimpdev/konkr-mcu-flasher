@@ -102,7 +102,7 @@ final class Backend {
 
     private String command(String verb,String key,boolean restore) throws Exception {
         if(!platform() || !key.matches("[0-9a-f]{32}") ||
-            !verb.matches("probe|prepare|status|authorize|complete|archive|start|screen|fixture")) throw new IOException();
+            !verb.matches("probe|prepare|status|authorize|complete|archive|start|screen|fixture|backup")) throw new IOException();
         String apk=app.getApplicationInfo().sourceDir;
         if(!apk.matches("/data/app/[A-Za-z0-9_~+=./-]+/base\\.apk") || apk.contains("..")) throw new IOException();
         boolean screen=verb.equals("start") || verb.equals("screen");
@@ -113,7 +113,7 @@ final class Backend {
         File file=null;
         String extra="";
         try {
-            if(fixture || verb.equals("prepare")) {
+            if(fixture || verb.equals("prepare") || verb.equals("backup")) {
                 byte[] data;
                 if(fixture) {
                     data=new byte[FirmwarePatch.SIZE];
@@ -220,11 +220,18 @@ final class Backend {
             c.uartBaseline?"Expected GameWindow owner. Exclusive access not tested.":c.uart?"Expected vendor baseline unconfirmed. Port left unopened.":"");
         d.add("Previous session",Diagnostics.observed(active() || probed,c.idle),"");
         d.add("Controller hardware",Diagnostics.observed(c.platform,c.hardware),"Elite platform and 4001:0428 joystick. Installed firmware unknown.");
-        c.mobileValidated=trialBuild() && flags.contains("STOCK_TRIAL") &&
-            "RX_MARKER".equals(ticket.getString("rxResult",""));
-        c.backupVerified=c.mobileValidated && c.image;
-        d.add("Stock trial",Diagnostics.observed(probed && trialBuild(),c.mobileValidated),
-            c.mobileValidated?"One stock v8 trial. A completed receive-only session matches this build.":"No unused matching trial.");
+        if(communityBuild()) {
+            c.mobileValidated=flags.contains("COMMUNITY");
+            c.backupVerified=c.image && flags.contains("STOCK_BACKUP");
+            d.add("Stock backup",Diagnostics.action(probed,c.backupVerified),c.backupVerified?
+                "A separate stock v8 copy matches the expected SHA-256.":"Use Back up original stock v8, then check compatibility again.");
+        } else {
+            c.mobileValidated=trialBuild() && flags.contains(alphaTrial()?"ALPHA_TRIAL":"STOCK_TRIAL") &&
+                "RX_MARKER".equals(ticket.getString("rxResult",""));
+            c.backupVerified=c.mobileValidated && c.image;
+            d.add(alphaTrial()?"Alpha 6 trial":"Stock trial",Diagnostics.observed(probed && trialBuild(),c.mobileValidated),
+                c.mobileValidated?alphaTrial()?"One Alpha 6 trial. Stock session verified.":"One stock v8 trial. A completed receive-only session matches this build.":"No unused matching trial.");
+        }
         d.add("Vendor recovery",UNKNOWN,"A failed write may require AYANEO support. Recovery is not guaranteed.");
         d.add("Original firmware",Diagnostics.action(true,c.image),c.image?"KR02 B application verified. Stock v8 and Alpha 6 hashes match.":"Import verified KR02 B stock v8.");
         d.add("External power",Diagnostics.action(plugKnown,c.powered),c.powered?"":"Connect USB or AC power.");
@@ -232,11 +239,35 @@ final class Backend {
             (c.battery>=0?c.battery+"% · ":"")+"60% minimum");
         d.add("Controller",Diagnostics.action(true,c.input),c.input?"Manual test confirmed.":pad()==null?"No matching controller connected.":"Complete the controller test.");
         d.add("Screen-off procedure",Diagnostics.observed(c.mobileValidated,c.mobileValidated),
-            c.mobileValidated?"Boot marker and unchanged TX counter verified in the prior rehearsal.":"A screen check alone cannot validate entry.");
+            c.mobileValidated?communityBuild()?"Validated on one reference Elite. Display, power and UART are rechecked during preparation.":"Boot marker and unchanged TX counter verified in the prior rehearsal.":"A screen check alone cannot validate entry.");
         d.checked=true;
         checks=c;
         diagnostics=d;
         return c;
+    }
+
+    boolean communityBuild() {
+        try {
+            return new String(asset("session.sh"),StandardCharsets.UTF_8).contains("\ncommunity=enabled\n");
+        } catch(Exception e) { return false; }
+    }
+
+    boolean permits(boolean stockTarget) {
+        return communityBuild() || trialBuild() && stockTarget!=alphaTrial();
+    }
+
+    void verifyBackup(android.net.Uri uri) throws Exception {
+        byte[] copy=read(app.getContentResolver().openInputStream(uri),FirmwarePatch.SIZE);
+        if(!FirmwarePatch.STOCK_SHA.equals(FirmwarePatch.sha256(copy))) throw new IOException();
+        if(communityBuild() && platform() && !active() && !dryActive() &&
+           !command("backup",id(),true).trim().equals("BACKED_UP")) throw new IOException();
+    }
+
+    boolean alphaTrial() {
+        try {
+            String script=new String(asset("session.sh"),StandardCharsets.UTF_8);
+            return Pattern.compile("(?m)^stock_log=[a-f0-9]{64}$").matcher(script).find();
+        } catch(Exception e) { return false; }
     }
 
     boolean trialBuild() {
@@ -280,7 +311,7 @@ final class Backend {
     int boot() { return Settings.Global.getInt(app.getContentResolver(),Settings.Global.BOOT_COUNT,-1); }
 
     void prepare(boolean restore) throws Exception {
-        if(!restore || !trialBuild() || active() || dryActive() || !check().blockers().isEmpty() || boot()<0) throw new IOException();
+        if(!permits(restore) || active() || dryActive() || !check().blockers().isEmpty() || boot()<0) throw new IOException();
         String key=id();
         if(!ticket.edit().putString("id",key).putBoolean("restore",restore).putInt("boot",boot())
             .putBoolean("rangeChecked",false).putBoolean("submitted",false).commit()) throw new IOException();
@@ -291,17 +322,35 @@ final class Backend {
         return command(verb,ticket.getString("id",""),restore());
     }
 
+    boolean restarted() {
+        int start=ticket.getInt("boot",-1);
+        return start>=0 && boot()>start;
+    }
+
     Session status() throws Exception {
         String[] parts=current("status").split("\n",2);
-        int start=ticket.getInt("boot",-1);
         if(parts.length!=2) throw new IOException();
-        return Session.read(parts[0],parts[1],restore(),start>=0 && boot()>start,pad()!=null);
+        Session result=Session.read(parts[0],parts[1],restore(),restarted(),pad()!=null);
+        if(result.state==Session.State.FAILED) {
+            if(ticket.getBoolean("submitted",false) || !ticket.edit().remove("id")
+                .putBoolean("rangeChecked",false).commit()) throw new IOException();
+            checks=new Session.Checks();
+            diagnostics=new Diagnostics();
+        } else if(result.state==Session.State.COMPLETED) {
+            if(!ticket.getBoolean("submitted",false) || !ticket.edit()
+                .putString("last",ticket.getString("id","")).putBoolean("lastStock",restore()).remove("id")
+                .putBoolean("rangeChecked",true).commit()) throw new IOException();
+            checks=new Session.Checks();
+            diagnostics=new Diagnostics();
+        }
+        return result;
     }
 
     String log() throws Exception {
         if(!active() && !ticket.contains("last")) return diagnostics.report()+"Screen rehearsal "+(dryActive()?"Pending":dryResult().isEmpty()?"Not run":dryResult());
-        String raw=active()?current("status"):command("archive",ticket.getString("last",""),restore());
-        StringBuilder safe=new StringBuilder(restore()?"Stock v8\n":"Alpha 6\n");
+        String raw=active()?current("status"):command("archive",ticket.getString("last",""),ticket.getBoolean("lastStock",restore()));
+        if(active() && raw.contains("\n")) raw=raw.substring(raw.indexOf('\n')+1);
+        StringBuilder safe=new StringBuilder();
         for(String line:raw.split("\n"))
             if(line.matches("[A-Z0-9_ ]{1,80}") && !line.contains("HEX")) safe.append(line).append('\n');
         return safe.toString();
@@ -310,7 +359,7 @@ final class Backend {
     void signalReady() {
         android.os.PowerManager pm=app.getSystemService(android.os.PowerManager.class);
         String key=ticket.getString("id","");
-        if(!restore() || key.isEmpty() || pm==null || pm.isInteractive() ||
+        if(!permits(restore()) || key.isEmpty() || pm==null || pm.isInteractive() ||
             key.equals(ticket.getString("cue","")) || !ticket.edit().putString("cue",key).commit()) return;
         try {
             android.media.ToneGenerator tone=new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC,85);
@@ -320,7 +369,7 @@ final class Backend {
     }
 
     void authorize() throws Exception {
-        if(!active() || !restore() || !trialBuild() || status().state!=Session.State.WAITING_FOR_WRITE_AUTHORIZATION
+        if(!active() || !permits(restore()) || status().state!=Session.State.WAITING_FOR_WRITE_AUTHORIZATION
             || ticket.getBoolean("submitted",false) || !ticket.edit().putBoolean("submitted",true).commit()
             || !current("authorize").trim().equals("AUTHORIZED")) throw new IOException();
     }
@@ -337,8 +386,10 @@ final class Backend {
         SharedPreferences.Editor change=ticket.edit();
         if(active()) {
             if(!status().calibrationAllowed() || !current("complete").trim().equals("CLOSED")) throw new IOException();
-            change.putString("last",ticket.getString("id","")).remove("id");
+            change.putString("last",ticket.getString("id","")).putBoolean("lastStock",restore()).remove("id");
         }
         if(!change.putBoolean("rangeChecked",true).commit()) throw new IOException();
+        checks=new Session.Checks();
+        diagnostics=new Diagnostics();
     }
 }

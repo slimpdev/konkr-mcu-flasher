@@ -1,6 +1,6 @@
 # Hardware acceptance and release gates
 
-Both the app and root worker block physical updates. No UI switch or donation can override these gates.
+The default diagnostic app and root worker block physical updates. The local community candidate supports both targets on the tested platform.
 
 ## Reference check on 2026-12-13
 
@@ -19,7 +19,7 @@ One Pocket FIT Elite running Android 16, build 01.00_20260409_private_user, was 
 | Backup | Private original retained across app restart and update. Both 58,568-byte exports matched their private references byte for byte | No MCU readback |
 | Recovery | No recovery attempted | A vendor procedure for this physical board remains necessary |
 
-The [transport review](Transport-review.md) details the verified staging bridge, vendor selection logic and observed port lifecycle. Actual transfers remain locked.
+The [transport review](Transport-review.md) details the verified staging bridge, vendor selection logic and observed port lifecycle. The initial diagnostic checks did not include transfers.
 
 ## Controller evidence
 
@@ -60,6 +60,18 @@ The trial follows the rehearsed physical display OFF check for at least five sec
 
 An unresolved session remains blocked. Never automatically retry or reboot. Require 1,010 ordered ACKs, quit, normal startup, clean exit and a root release record before a supervised manual restart. After restart the expected GameWindow baseline is permitted. Verify input and restoration of both power settings and services before closing the session.
 
+## Supervised Android transfers
+
+The private build completed one stock v8 transfer on a Pocket FIT Elite. All 1,010 packets received ordered acknowledgements in 34.589 seconds from the first transmission to the last ACK. The log recorded quit, normal startup and zero exit codes. UART release was verified before reboot. There was no independent flash readback. After a manual Android reboot, GameWindow regained sole observed UART ownership and Android detected the controller. AYASettings remained stopped until launched manually. Automatic recovery of both apps is unverified. The operator reported testing the controls out of sequence on the first attempt. The repeat test passed and the app saved the confirmation. The session closed with no active ticket, both original power settings restored and GameWindow as the sole observed UART owner.
+
+The subsequent supervised Alpha 6 session used the same handheld. Its 3,050-line transcript matched the Alpha 6 header and all 1,010 ordered acknowledgements. The first transmission to the last ACK took 34.974 seconds. Quit, startup, both exit codes, the original boot release record and a later Android boot were verified. The input file and helper hashes matched the reference. This verifies the transfer protocol without reading back MCU Flash.
+
+The early post-reboot check inspected the previous stock directory. A trial-specific parser change then misclassified Alpha 6 as stock. The fix selects the parser using the operation recorded in the active ticket. A wrong-target log is rejected. After AYASettings was opened manually, the corrected build offered the controller check and the owner passed it. The active ticket was archived, both saved power values matched, the app saved the input confirmation and the only observed UART owner was GameWindow.
+
+## Community candidate
+
+Both preparation dialogs and the enlarged Navigation and Power guide were checked on the Elite. Both attempts were declined before preparation. The combined APK has not performed another physical write. Automated cases cover missing AYASettings, wrong-target transcripts, lost closure responses, power and service failures, invalid backups and reused authorization.
+
 ## Public release gate
 
-The first physical stock restore from the app is pending. A separate owner decision is required for Alpha 6. Complete both supervised trials and validate Android and Armada OS before publishing a release-signed APK. Keep private images, receipts, logs, test builds and signing keys outside public assets.
+Repeat the input check in Armada OS after this installation. The Android test does not establish a permanent fix for phantom input or recovery from a partial transfer. Keep the candidate private until release signing and approval. Never attach vendor images, device logs, signing material or trial builds.

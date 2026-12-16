@@ -98,6 +98,7 @@ export PATH=/usr/bin:/bin:$PATH
 sync() { :; }
 boot_id() { printf '%s\n' "$current_boot"; }
 baseline() { [ "$sample" = vendor ]; }
+settings_missing() { [ "$sample" = settings ]; }
 quiet() { [ "$sample" = free ]; }
 resume_services() { [ "$sample" != other ] || return 1; sample=vendor; }
 first=00000000-0000-0000-0000-000000000001
@@ -118,6 +119,9 @@ sample=vendor
 if finished_owner; then exit 43; fi
 current_boot=$second
 boot_changed
+sample=settings
+[ "$(finished_owner)" = SETTINGS ]
+sample=vendor
 [ "$(finished_owner)" = RESTORED ]
 sample=free
 [ "$(finished_owner)" = FREE ]
@@ -165,6 +169,7 @@ if [ "$scenario" != missing ]; then record_release; fi
 if [ "$scenario" != same_boot ]; then current_boot=$second; fi
 case "$scenario" in
     conflict) sample=other ;;
+    settings) sample=settings ;;
     interrupted) echo RUNNING > state ;;
     service_error) resume_services() { return 1; } ;;
     free) ;;
@@ -174,7 +179,7 @@ case complete in
   complete)
 """
 for scenario, rc in (("normal",0),("free",0),("same_boot",17),("missing",17),
-                     ("conflict",17),("interrupted",17),("power_error",1),("service_error",17)):
+                     ("settings",17),("conflict",17),("interrupted",17),("power_error",1),("service_error",17)):
     with tempfile.TemporaryDirectory() as tmp:
         result = subprocess.run([bash,"-s","--",scenario],cwd=tmp,text=True,capture_output=True,
                                 input=guards+phase_setup
@@ -284,3 +289,93 @@ with tempfile.TemporaryDirectory() as tmp:
                           input=trial_guards+trial_case+auth+trial_end)
     assert result.returncode==0,(result.returncode,result.stdout,result.stderr[-700:])
 print("PASS stock-only receipt, OFF, owner identity, power, marker and single authorization")
+
+# Simulate a closed stock trial without any firmware or device access.
+alpha_setup=r"""
+prior=0123456789abcdef0123456789abcdef
+echo "$prior" > stock-trial-used/ticket
+mkdir -p "$prior/closed" "$prior/authorization-used" alpha6-trial-used
+echo example > alpha6-trial-used/ticket
+echo FINISHED > "$prior/state"
+echo 0 > "$prior/exit_code"
+echo before > "$prior/start-boot-id"
+echo before > "$prior/release-boot-id"
+echo SERVICES_RESTORED > "$prior/services.log"
+: > "$prior/input.bin"
+echo verified > "$prior/run.log"
+stock_log=$(sha256sum "$prior/run.log" | cut -d' ' -f1)
+if hardware_ready; then exit 81; fi
+target=alpha6
+if hardware_ready; then exit 82; fi
+echo "$prior stock" > "$prior/closed/ticket"
+hardware_ready
+echo bad >> "$prior/run.log"
+if hardware_ready; then exit 83; fi
+echo verified > "$prior/run.log"
+mkdir "$prior/resume-pending"
+if hardware_ready; then exit 84; fi
+rmdir "$prior/resume-pending"
+hardware_ready
+"""
+alpha_case=trial_case.replace('echo example > stock-trial-used/ticket',alpha_setup).replace(
+    '*events)', '*run.log|*events)').replace('*rx-fake)', '*0123456789abcdef|*rx-fake)').replace("STOCK V8","ALPHA 6")
+import hashlib
+alpha_guards=trial_guards.replace("fd48a4b0852e3f888874cf1acce4ca2cfd7225ad3b40581e144d69a6a9f1e3cd",hashlib.sha256(b"").hexdigest())
+with tempfile.TemporaryDirectory() as tmp:
+    result=subprocess.run([bash,"-s"],cwd=tmp,text=True,capture_output=True,
+        input=alpha_guards+alpha_case+auth+trial_end.replace("stock-trial-used","alpha6-trial-used"))
+    assert result.returncode==0,(result.returncode,result.stdout,result.stderr[-700:])
+print("PASS Alpha 6 closed stock requirement, log integrity, restoration and one authorization")
+
+# Run both community targets against a synthetic backup and distinct operation record.
+community_setup=r"""
+trial=disabled
+community=enabled
+mkdir active
+echo "example $target" > active/ticket
+echo "example $target" > operation
+if hardware_ready; then exit 85; fi
+: > original-v8
+hardware_ready
+echo damaged > original-v8
+if hardware_ready; then exit 86; fi
+: > original-v8
+"""
+for image,label in (("stock","STOCK V8"),("alpha6","ALPHA 6")):
+    candidate=trial_case.replace('echo example > stock-trial-used/ticket',
+        "target="+image+"\n"+community_setup).replace("*events)","*original-v8|*events)").replace("STOCK V8",label)
+    end=trial_end.replace("echo other > stock-trial-used/ticket","echo other > operation").replace(
+        "echo example > stock-trial-used/ticket",'echo "example $target" > operation')
+    with tempfile.TemporaryDirectory() as tmp:
+        result=subprocess.run([bash,"-s"],cwd=tmp,text=True,capture_output=True,
+            input=alpha_guards+candidate+auth+end)
+        assert result.returncode==0,(image,result.returncode,result.stdout,result.stderr[-700:])
+print("PASS community backup digest, target binding and single authorization for both targets")
+
+abort_mock=r"""
+set -eu
+base=$PWD
+target=stock
+token=example
+mkdir active
+echo "example stock" > active/ticket
+echo 0 > stay
+echo 2147483647 > timeout
+restore() { [ "$sample" != power_error ]; }
+finish_services() { [ "$sample" != service_error ]; }
+for sample in power_error service_error; do
+    if abort_preparation; then exit 90; fi
+    [ -d active ] || exit 91
+done
+sample=normal
+for mark in arm engine.start engine.pid authorization-used run.log; do
+    touch "$mark"
+    if abort_preparation; then exit 92; fi
+    mv "$mark" "test-$mark"
+done
+abort_preparation
+[ -f cancelled/ticket ] && [ ! -e active ] && [ "$(cat state)" = PREPARE_FAILED ]
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    subprocess.run([bash,"-s"],cwd=tmp,text=True,check=True,input=trial_guards+abort_mock)
+print("PASS only a proven pre-engine abort with restored settings can archive a cancellation")

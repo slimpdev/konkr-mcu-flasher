@@ -30,7 +30,10 @@ public class SessionTest {
         check(!c.blockers().isEmpty());
         for (boolean restore : new boolean[]{true,false}) {
             check(Session.read("PREPARING","",restore,false,false).state==PREPARING);
-            check(Session.read("WAIT_SCREEN","",restore,false,false).state==(restore?WAIT_SCREEN:RECOVERY_REQUIRED));
+            check(Session.read("CANCELLED_BEFORE_ENGINE","",restore,false,false).state==FAILED);
+            check(Session.read("CANCELLED_BEFORE_ENGINE","WAIT_ARM\n",restore,false,false).state==RECOVERY_REQUIRED);
+            check(Session.read("PREPARE_FAILED","",restore,false,false).state==RECOVERY_REQUIRED);
+            check(Session.read("WAIT_SCREEN","",restore,false,false).state==WAIT_SCREEN);
             check(!Session.read("PREPARING","",restore,true,true).calibrationAllowed());
             check(Session.read("PREPARING",TransferReport.start(restore)[0],restore,true,true).state==RECOVERY_REQUIRED);
             StringBuilder b = new StringBuilder();
@@ -40,7 +43,7 @@ public class SessionTest {
                 i++;
                 Session live=Session.read("RUNNING",b.toString(),restore,false,false);
                 check(!live.calibrationAllowed());
-                check((Session.read("UART_READY",b.toString(),restore,false,false).state==UART_READY)==(restore && i==3));
+                check((Session.read("UART_READY",b.toString(),restore,false,false).state==UART_READY)==(i==3));
                 check((live.state==WAITING_FOR_WRITE_AUTHORIZATION)==(i==5));
                 check(Session.read("FINISHED 1 BUSY",b.toString(),restore,true,true).state==RECOVERY_REQUIRED);
             }
@@ -48,6 +51,14 @@ public class SessionTest {
             for (String e:TransferReport.END) b.append(e).append('\n');
             String log=b.toString();
             check(Session.read("RUNNING",log,restore,true,true).state==WRITING);
+            check(Session.read("FINISHED 0 SETTINGS",log,restore,true,true).state==VENDOR_RESTART_REQUIRED);
+            check(!Session.read("FINISHED 0 SETTINGS",log,restore,true,true).calibrationAllowed());
+            check(Session.read("CLOSED",log,restore,true,true).state==COMPLETED);
+            for(String status:new String[]{"CLOSED","FINISHED 0 SETTINGS","FINISHED 0 RESTORED"}) {
+                check(Session.read(status,log,!restore,true,true).state==RECOVERY_REQUIRED);
+                check(Session.read(status,log,restore,false,true).state==RECOVERY_REQUIRED);
+                check(Session.read(status,log.substring(0,log.length()-1),restore,true,true).state==RECOVERY_REQUIRED);
+            }
             check(Session.read("FINISHED 0 FREE",log,restore,false,true).state==TRANSFER_CONFIRMED);
             check(Session.read("FINISHED 0 FREE",log,restore,true,false).state==TRANSFER_CONFIRMED);
             check(Session.read("FINISHED 0 RESTORED",log,restore,true,true).state==CONTROLLER_CHECK_REQUIRED);

@@ -2,6 +2,10 @@
 
 ## v0.1.0-alpha · unreleased
 
+- Combined Alpha 6 installation and original v8 restoration in one local candidate. CI artifacts remain diagnostic.
+- Corrected target selection on restart, added a guided AYASettings restart and handled interrupted completion and verified cancellation before engine launch.
+- Added the expandable firmware-mode diagram to both preparation dialogs and bold mint instructions to the session and input test.
+
 - Verified bootloader detection in a receive-only session on one Elite. Added a private stock restore trial with a single-use ticket, readiness tone and explicit manual authorization. Standard builds retain the write interlock.
 
 - Separate expected vendor UART baseline from transfer exclusivity; require recorded release and confirmed reboot for restored ownership. Physical interlocks unchanged.
