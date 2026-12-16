@@ -328,8 +328,8 @@ public final class MainActivity extends Screen {
         text(steps,"3   Hold Navigation for 2 seconds. Press Power once. Keep holding Navigation for 3 more seconds, then release.",16,ACCENT).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
         text(steps,"Prepare starts one attempt. Writing requires a separate confirmation after bootloader detection.",14,WHITE);
         if(!split) body.addView(guide,-1,-2);
-        guide.addView(new ButtonMap(this,true),-1,-2);
-        text(guide,"Navigation is above the left stick. Tap the guide to enlarge.",14,TEXT);
+        guide.addView(new ButtonMap(this,ButtonMap.ViewMode.FIRMWARE_PREVIEW),-1,-2);
+        text(guide,"Navigation is above the left stick. Tap for the full guide.",14,TEXT);
         popup("Prepare "+name+"?",body,"Prepare",
             ()->work(()->{backend.prepare(stock); return "Preparation requested.";}),"Decline",split?940:540);
     }
@@ -350,7 +350,7 @@ public final class MainActivity extends Screen {
             .setTypeface(REGULAR,android.graphics.Typeface.BOLD);
         text(body,"Only if the range is wrong or a control fails, hold all four buttons together.",15,TEXT);
         text(body,"Tap the guide to enlarge it.",14,ACCENT);
-        body.addView(new ButtonMap(this,false));
+        body.addView(new ButtonMap(this,ButtonMap.ViewMode.CALIBRATION));
         LinearLayout keys=row(body);
         keys.setPadding(0,dp(12),0,dp(12));
         for(String name:new String[]{"LB","RB","D-pad Left","B"}) {
@@ -390,7 +390,7 @@ public final class MainActivity extends Screen {
         text(body,"Bootloader controls  /  Reference only",17,WHITE);
         text(body,"Never enter firmware mode outside a supervised session. Wait for the ready signal.",15,AMBER);
         text(body,"Navigation is above the left stick. Tap the guide to enlarge it.",14,ACCENT);
-        body.addView(new ButtonMap(this,true));
+        body.addView(new ButtonMap(this,ButtonMap.ViewMode.FIRMWARE));
         popup("Recovery guide",body,"Close",null,null);
     }
 
