@@ -17,6 +17,13 @@ public final class Session {
         public boolean hardware;
         public int battery = -1;
 
+        // The image and backup can be missing when the user checks before importing.
+        // Re-evaluate those, the pad and power on return from the file picker.
+        public boolean reusableDeviceCheck() {
+            return platform && root && helper && hardware && uart && uartBaseline && idle && mobileValidated
+                && powered && battery>=60 && battery<=100;
+        }
+
         public List<String> blockers() {
             List<String> why = new ArrayList<>();
             if (!platform) why.add("Expected Pocket FIT Elite, SM8750P, sun, arm64 and the tested Android build.");

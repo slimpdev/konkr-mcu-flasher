@@ -14,7 +14,7 @@ import static dev.slimp.konkrmcu.Session.State.*;
 public final class MainActivity extends Screen {
     static final int IMPORT=1, EXPORT=2, REVIEW=3, LOG=4, BACKUP=5;
     TextView root,compat,firmware,progress,summary;
-    Button details,dry,resumeVendor;
+    Button details,dry,resumeVendor,supportLink;
     String dryState="";
     boolean showResults;
     Button install,restore,alpha,backup,select,authorize,check,test;
@@ -58,6 +58,7 @@ public final class MainActivity extends Screen {
                 return "Checks complete. Review outstanding items before proceeding.";
             });
         });
+        supportLink=support(left,false);
         text(right,"Community firmware v8.1",20,WHITE);
         divider(right);
         LinearLayout version=row(right);
@@ -113,7 +114,6 @@ public final class MainActivity extends Screen {
         backup=action(files,"Back up original stock v8",false,v->document(BACKUP,"dfu_update_b_kr02.bin"));
         action(files,"Check a saved transfer log",false,v->document(REVIEW,null));
         action(files,"View / export logs",false,v->logs());
-        support(page);
         render();
     }
 
@@ -151,6 +151,7 @@ public final class MainActivity extends Screen {
         firmware.setTextColor(verified?GREEN:TEXT);
         enable(dry,!active && !rehearsing && !busy);
         enable(check,!active && !busy && !rehearsing);
+        if(supportLink!=null) enable(supportLink,!active && !busy && !rehearsing);
         enable(select,!active && !busy && !rehearsing);
         enable(alpha,verified && !active && !busy);
         enable(backup,verified && !active && !busy);
@@ -193,7 +194,13 @@ public final class MainActivity extends Screen {
         return label;
     }
 
-    @Override protected void onResume() { super.onResume(); foreground=true; refresh(); }
+    @Override protected void onResume() {
+        super.onResume();
+        foreground=true;
+        if(!busy && live==null && !backend.active() && !backend.dryActive() && backend.controllerTestCompleted())
+            work(()->backend.afterLocalChange("Controller test confirmed."),true);
+        else refresh();
+    }
     @Override protected void onPause() { foreground=false; if(!backend.active()) timer.removeCallbacks(monitor); super.onPause(); }
 
     void refresh() {
@@ -271,10 +278,12 @@ public final class MainActivity extends Screen {
         });
     }
 
-    void work(Callable<String> task) {
+    void work(Callable<String> task) { work(task,false); }
+
+    void work(Callable<String> task,boolean updateCompatibility) {
         if(busy) return;
         busy=true;
-        progress.setText("Checking local data...");
+        progress.setText(updateCompatibility?"Verifying local data and compatibility…":"Checking local data...");
         render();
         Backend.IO.execute(()->{
             String result;
@@ -295,8 +304,8 @@ public final class MainActivity extends Screen {
                 refresh();
                 if(!foreground) return;
                 if(error) info("Operation failed",message);
-                else if(showResults) results();
-                else if(!backend.active() && !backend.dryActive()) info("Local operation",message);
+                else if(showResults || updateCompatibility && !backend.checks.blockers().isEmpty()) results();
+                else if(!updateCompatibility && !backend.active() && !backend.dryActive()) info("Local operation",message);
                 showResults=false;
             });
         });
@@ -435,9 +444,7 @@ public final class MainActivity extends Screen {
         work(()->{
             if(request==IMPORT) {
                 backend.save(StockImport.read(getContentResolver().openInputStream(uri)));
-                backend.diagnostics=new Diagnostics();
-                backend.checks=new Session.Checks();
-                return "Original saved. Alpha 6 verified locally. MCU unchanged.";
+                return backend.afterLocalChange("Stock v8 saved. Alpha 6 verified locally. MCU unchanged.");
             }
             if(request==REVIEW) {
                 String s=new String(Backend.read(getContentResolver().openInputStream(uri),512*1024),StandardCharsets.UTF_8);
@@ -449,12 +456,10 @@ public final class MainActivity extends Screen {
             try(OutputStream stream=getContentResolver().openOutputStream(uri,"wt")) { stream.write(out); }
             if(request==BACKUP) {
                 backend.verifyBackup(uri);
-                backend.checks=new Session.Checks();
-                backend.diagnostics=new Diagnostics();
-                return "Stock v8 backup verified. Run Check compatibility again.";
+                return backend.afterLocalChange("Stock v8 export verified.");
             }
             return "Export saved to your selected location.";
-        });
+        },request==IMPORT || request==BACKUP);
     }
 
     void logs() {
@@ -478,17 +483,24 @@ public final class MainActivity extends Screen {
         });
     }
 
-    void support(LinearLayout parent) {
+    Button support(LinearLayout parent,boolean explain) {
         Uri uri=Uri.parse(Config.SUPPORT_URL);
-        if(!"https".equals(uri.getScheme()) || uri.getHost()==null || uri.getUserInfo()!=null) return;
-        LinearLayout section=card(parent);
-        text(section,"Enjoying KONKR MCU Flasher?",19,WHITE);
-        text(section,"This project is free and open source, developed independently for the KONKR community. If it helped fix your controller, consider supporting its development.",15,TEXT);
-        Button link=action(section,"Support development",false,v->{
-            try { startActivity(new Intent(Intent.ACTION_VIEW,uri).addCategory(Intent.CATEGORY_BROWSABLE)); }
-            catch(ActivityNotFoundException e) { info("Browser unavailable","Install a browser to open this page."); }
-        });
+        if(!"https".equals(uri.getScheme()) || uri.getHost()==null || uri.getUserInfo()!=null) return null;
+        if(explain) {
+            text(parent,"Enjoying KONKR MCU Flasher?",19,WHITE);
+            text(parent,"This project is free and open source, developed independently for the KONKR community. If it helped fix your controller, consider supporting its development.",15,TEXT);
+        }
+        Button link=action(parent,"Support developer",false,v->open(Config.SUPPORT_URL));
         link.setCompoundDrawablesWithIntrinsicBounds(getResources().getIdentifier("heart","drawable",getPackageName()),0,0,0);
+        link.setCompoundDrawablePadding(dp(8));
+        // Center the heart and label together, allowing a wrap on narrow screens.
+        link.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            int label=(int)Math.ceil(link.getPaint().measureText(link.getText().toString()));
+            int inset=Math.max(dp(10),(r-l-label-dp(30))/2);
+            if(link.getPaddingLeft()!=inset) link.setPadding(inset,dp(8),inset,dp(8));
+        });
+        link.setEnabled(!busy && !backend.active() && !backend.dryActive());
+        return link;
     }
     void about() {
         LinearLayout layout=box();
@@ -501,11 +513,11 @@ public final class MainActivity extends Screen {
         action(layout,"MIT License",false,v->open(repo+"/blob/main/LICENSE"));
         action(layout,"GitHub",false,v->open(repo));
         action(layout,"GitHub Issues",false,v->open(repo+"/issues"));
-        support(layout);
+        support(layout,true);
         popup("About",layout,"Close",null,null);
     }
     void open(String url) {
         try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)); }
-        catch(ActivityNotFoundException e) { info("Browser unavailable","Install a browser to open this page."); }
+        catch(ActivityNotFoundException | SecurityException e) { info("Browser unavailable","Install a browser to open this page."); }
     }
 }

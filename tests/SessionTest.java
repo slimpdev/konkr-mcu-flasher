@@ -14,6 +14,24 @@ public class SessionTest {
         for (java.lang.reflect.Field f: c.getClass().getFields())
             if (f.getType()==boolean.class) f.setBoolean(c,true);
         check(c.blockers().isEmpty());
+        check(!new Session.Checks().reusableDeviceCheck());
+        check(c.reusableDeviceCheck());
+        c.image=false;
+        c.backupVerified=false;
+        check(c.reusableDeviceCheck() && !c.blockers().isEmpty());
+        c.image=true;
+        check(c.reusableDeviceCheck() && !c.blockers().isEmpty());
+        c.backupVerified=true;
+        check(c.blockers().isEmpty());
+        for (String required:new String[]{"root","helper","idle","platform","hardware","uart","uartBaseline","mobileValidated","powered"}) {
+            java.lang.reflect.Field field=Session.Checks.class.getField(required);
+            field.setBoolean(c,false);
+            check(!c.reusableDeviceCheck());
+            field.setBoolean(c,true);
+        }
+        c.battery=59;
+        check(!c.reusableDeviceCheck());
+        c.battery=60;
         c.uartBaseline=false;
         check(c.blockers().stream().anyMatch(x->x.contains("GameWindow")));
         c.uartBaseline=true;

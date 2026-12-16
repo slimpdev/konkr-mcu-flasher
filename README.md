@@ -19,7 +19,7 @@ The Android app and MCU firmware have independent versions. This repository buil
 
 ## Choose the right build
 
-The **Community alpha** candidate includes both **Install community firmware** and **Restore original firmware**. Both require a working controller, the original application image, a verified backup and a fresh compatibility check. Read [Installation](docs/Installation.md) before starting. Never use a stock restore as an automatic response to an interrupted transfer.
+The **Community alpha** candidate includes both **Install community firmware** and **Restore original firmware**. Both require a working controller, the original application image, a verified backup and a successful compatibility check. Import reuses a successful device check from the current launch or runs it automatically. **Prepare** always runs a fresh check. Read [Installation](docs/Installation.md) before starting. Never use a stock restore as an automatic response to an interrupted transfer.
 
 ## Try the diagnostic build
 
@@ -28,7 +28,7 @@ Build from source using the [build guide](docs/Build.md) or select a successful 
 1. Read the [compatibility matrix and installation guide](docs/Installation.md). All app text is in English.
 2. Select **Check compatibility**. A blocked status is expected. On the exact reference platform this requests the vendor root identity and tests a helper with empty input. It never requests a firmware write.
 3. Use **Test controller** and follow the [calibration guide](docs/Calibration.md). You can do this without root.
-4. If you have an authorized original, import it through the system picker. Keep a separate private backup. The app creates and checks Alpha 6 locally. Neither image ships with the app.
+4. If you have an authorized original, import it through the system picker. Keep a separate private backup. The app verifies stock v8, creates Alpha 6 locally and checks compatibility automatically if needed. Neither image ships with the app.
 
 See [Recovery](docs/Recovery.md), [FAQ](docs/FAQ.md), [Technical research](docs/Research.md), [Build and test](docs/Build.md), [Security](SECURITY.md), [Changelog](CHANGELOG.md) and [release gates](docs/Hardware-validation.md).
 
@@ -62,6 +62,6 @@ A supervised receive-only test detected the bootloader on one Elite. The owner r
 
 This project is free and open source, developed independently for the KONKR community. If it helped fix your controller, consider supporting its development.
 
-Support is entirely voluntary. Every feature and firmware operation is free. There are no ads, trackers, payment SDKs or donation prompts. The optional **Support development** link stays hidden on the home screen and in About until the author supplies a verified HTTPS address in [Config.java](src/dev/slimp/konkrmcu/Config.java). It opens outside the app.
+Support is entirely voluntary. Every feature and firmware operation is free. There are no ads, trackers, payment SDKs or donation prompts. Select [**Support developer**](https://ko-fi.com/slimpdev) in the Device panel or About to open Ko-fi in your browser.
 
 The [MIT license](LICENSE) covers project code. The bundled [Roboto Mono](https://github.com/googlefonts/RobotoMono/tree/7bf0b33178844cc7d0c9915b746ece1be7f46bea) uses the [SIL Open Font License](assets/OFL.txt). No vendor firmware distribution rights are implied.

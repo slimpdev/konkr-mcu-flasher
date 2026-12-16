@@ -2,6 +2,8 @@
 
 ## v0.1.0-alpha · unreleased
 
+- Reuse successful device checks during import, run missing checks automatically and verify a protected stock backup. Preparation still requires a fresh check.
+- Added an optional **Support developer** link to the Device panel and About.
 - Combined Alpha 6 installation and original v8 restoration in one local candidate. CI artifacts remain diagnostic.
 - Corrected target selection on restart, added a guided AYASettings restart and handled interrupted completion and verified cancellation before engine launch.
 - Added the expandable firmware-mode diagram to both preparation dialogs and bold mint instructions to the session and input test.

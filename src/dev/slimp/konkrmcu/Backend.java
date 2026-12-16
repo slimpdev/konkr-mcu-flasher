@@ -22,6 +22,8 @@ final class Backend {
     static final String WARNING="Keep power connected. Do not press Power, retry, reboot or reset the controller.";
     Diagnostics diagnostics=new Diagnostics();
     String lastMessage="",stageStep="";
+    // Scoped to the retained activity backend. Never persist probe results across launches.
+    private List<String> probeFlags=Collections.emptyList();
     Session.Checks checks=new Session.Checks();
 
     Backend(Context context) {
@@ -44,7 +46,7 @@ final class Backend {
 
     void save(byte[] image) throws IOException {
         FirmwarePatch.apply(image);
-        if(active()) throw new IOException();
+        if(active() || dryActive()) throw new IOException();
         FileOutputStream f=stock.startWrite();
         try { f.write(image); stock.finishWrite(f); }
         catch(IOException e) { stock.failWrite(f); throw e; }
@@ -156,7 +158,22 @@ final class Backend {
         }
     }
 
-    Session.Checks check() {
+    Session.Checks check() { return check(false,false); }
+
+    boolean controllerTestCompleted() {
+        return diagnostics.checked && !checks.input && ticket.getBoolean("rangeChecked",false) && pad()!=null;
+    }
+
+    String afterLocalChange(String message) {
+        if(active() || dryActive()) throw new IllegalStateException();
+        boolean reuse=diagnostics.checked && checks.reusableDeviceCheck() && !probeFlags.isEmpty();
+        Session.Checks updated=check(true,reuse);
+        List<String> blockers=updated.blockers();
+        if(!blockers.isEmpty()) return message+" "+blockers.get(0);
+        return message+(reuse?" Previous compatibility check applied.":" Compatibility checked automatically.");
+    }
+
+    private Session.Checks check(boolean afterChange,boolean reuse) {
         Session.Checks c=new Session.Checks();
         Diagnostics d=new Diagnostics();
         stageStep="";
@@ -180,7 +197,11 @@ final class Backend {
         c.input=c.hardware && ticket.getBoolean("rangeChecked",false);
         c.image=verified();
         List<String> flags=Collections.emptyList();
-        if(c.platform) {
+        if(c.platform && reuse) {
+            flags=probeFlags;
+            d.identity=diagnostics.identity;
+            c.root=checks.root;
+        } else if(c.platform) {
             d.identity="The app could not confirm vendor xsu access.";
             try {
                 String id=exec(XSU,"id").trim();
@@ -209,7 +230,7 @@ final class Backend {
         c.uart=flags.contains("UART");
         c.uartBaseline=c.uart && flags.contains("UART_BASELINE") && !flags.contains("UART_UNCONFIRMED");
         c.helper=probed && flags.contains("JOURNAL") && flags.contains("HELPER");
-        c.idle=!active() && flags.contains("IDLE");
+        c.idle=!active() && !dryActive() && flags.contains("IDLE");
         d.add("Working directory",Diagnostics.observed(c.root,probed),c.root && !probed?"Private staging could not be verified.":"");
         d.add("Diagnostic log",Diagnostics.observed(probed,flags.contains("JOURNAL")),"");
         d.add("Private file transfer",Diagnostics.observed(probed && flags.contains("IDLE") && !active() && !dryActive(),flags.contains("STAGED")),
@@ -223,8 +244,17 @@ final class Backend {
         if(communityBuild()) {
             c.mobileValidated=flags.contains("COMMUNITY");
             c.backupVerified=c.image && flags.contains("STOCK_BACKUP");
+            if(afterChange && c.image && !c.backupVerified && c.mobileValidated && c.root && c.helper && c.idle) {
+                try {
+                    c.backupVerified=command("backup",id(),true).trim().equals("BACKED_UP");
+                    if(c.backupVerified) {
+                        flags=new ArrayList<>(flags);
+                        flags.add("STOCK_BACKUP");
+                    }
+                } catch(Exception ignored) { /* A missing backup keeps both targets locked. */ }
+            }
             d.add("Stock backup",Diagnostics.action(probed,c.backupVerified),c.backupVerified?
-                "A separate stock v8 copy matches the expected SHA-256.":"Use Back up original stock v8, then check compatibility again.");
+                "A separate stock v8 copy matches the expected SHA-256.":"Import stock v8 or use Back up original stock v8 to verify a protected copy.");
         } else {
             c.mobileValidated=trialBuild() && flags.contains(alphaTrial()?"ALPHA_TRIAL":"STOCK_TRIAL") &&
                 "RX_MARKER".equals(ticket.getString("rxResult",""));
@@ -240,6 +270,7 @@ final class Backend {
         d.add("Controller",Diagnostics.action(true,c.input),c.input?"Manual test confirmed.":pad()==null?"No matching controller connected.":"Complete the controller test.");
         d.add("Screen-off procedure",Diagnostics.observed(c.mobileValidated,c.mobileValidated),
             c.mobileValidated?communityBuild()?"Validated on one reference Elite. Display, power and UART are rechecked during preparation.":"Boot marker and unchanged TX counter verified in the prior rehearsal.":"A screen check alone cannot validate entry.");
+        probeFlags=c.reusableDeviceCheck()?flags:Collections.emptyList();
         d.checked=true;
         checks=c;
         diagnostics=d;
@@ -259,8 +290,7 @@ final class Backend {
     void verifyBackup(android.net.Uri uri) throws Exception {
         byte[] copy=read(app.getContentResolver().openInputStream(uri),FirmwarePatch.SIZE);
         if(!FirmwarePatch.STOCK_SHA.equals(FirmwarePatch.sha256(copy))) throw new IOException();
-        if(communityBuild() && platform() && !active() && !dryActive() &&
-           !command("backup",id(),true).trim().equals("BACKED_UP")) throw new IOException();
+        // afterLocalChange verifies the protected copy separately from this export.
     }
 
     boolean alphaTrial() {

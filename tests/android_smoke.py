@@ -37,7 +37,6 @@ def screen(label):
             continue
         labels = {n.get("text"): n for n in tree.iter("node")}
         if any(value and value.casefold()==label.casefold() for value in labels):
-            assert "Support development" not in labels
             return labels
     capture("error")
     raise AssertionError((label, list(labels)))
@@ -83,6 +82,7 @@ shell("settings", "put", "system", "user_rotation", "0")
 shell("input","keyevent","KEYCODE_WAKEUP")
 shell("wm","dismiss-keyguard")
 home=start()
+assert home["Support developer"].get("clickable") == "true"
 capture("portrait")
 tap(home["Check compatibility"])
 checks=screen("Compatibility checks")
