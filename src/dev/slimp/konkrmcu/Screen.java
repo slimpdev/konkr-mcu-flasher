@@ -155,6 +155,9 @@ abstract class Screen extends Activity {
     }
     void enable(Button b,boolean on) { b.setEnabled(on); }
     void popup(String title,LinearLayout content,String ok,Runnable task,String dismiss) {
+        popup(title,content,ok,task,dismiss,540);
+    }
+    void popup(String title,LinearLayout content,String ok,Runnable task,String dismiss,int maxWidth) {
         if(isFinishing() || isDestroyed()) return;
         Dialog d=new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -167,6 +170,8 @@ abstract class Screen extends Activity {
         scroll.addView(content);
         panel.addView(scroll,new LinearLayout.LayoutParams(-1,-2,1));
         LinearLayout buttons=row(panel);
+        buttons.setBaselineAligned(false);
+        buttons.setGravity(Gravity.BOTTOM);
         if(getResources().getConfiguration().screenWidthDp<430) buttons.setOrientation(LinearLayout.VERTICAL);
         if(dismiss!=null) {
             Button close=action(buttons,dismiss,false,v->d.dismiss());
@@ -186,7 +191,7 @@ abstract class Screen extends Activity {
         Window w=d.getWindow();
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         w.setDimAmount(.65f);
-        w.setLayout(Math.min(dp(540),dp(getResources().getConfiguration().screenWidthDp-32)),-2);
+        w.setLayout(Math.min(dp(maxWidth),dp(getResources().getConfiguration().screenWidthDp-32)),-2);
         d.show();
     }
     void info(String title,String message) {

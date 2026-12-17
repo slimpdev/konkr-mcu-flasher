@@ -1,6 +1,17 @@
 # Changelog
 
-## v0.1.0-alpha · unreleased
+## v0.1.0-alpha · 2026-12-17
+
+- Made charging optional for both firmware targets and the screen-off dry run. The 60% minimum still applies. The worker now verifies a timed CPU wake lock and the effective Android screen timeout.
+- Reuse successful device checks during import, run missing checks automatically and verify a protected stock backup. Preparation still requires a fresh check.
+- Added an optional **Support developer** link to the Device panel and About.
+- Combined Alpha 6 installation and original v8 restoration in one signed community release. CI artifacts remain diagnostic.
+- Corrected target selection on restart, added a guided AYASettings restart and handled interrupted completion and verified cancellation before engine launch.
+- Added the expandable firmware-mode diagram to both preparation dialogs and bold mint instructions to the session and input test.
+
+- Verified bootloader detection in a receive-only session on one Elite. Added a private stock restore trial with a single-use ticket, readiness tone and explicit manual authorization. Standard builds retain the write interlock.
+
+- Separate expected vendor UART baseline from transfer exclusivity; require recorded release and confirmed reboot for restored ownership. Physical interlocks unchanged.
 
 - Retired both physical wake probe launchers after GameWindow failures on the reference Elite. Reject conflicting recovery reports.
 - Single diagnostic APK with full-screen button guides and independent hardware and KR02 B payload checks.

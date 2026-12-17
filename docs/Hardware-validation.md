@@ -1,6 +1,6 @@
 # Hardware acceptance and release gates
 
-Both the app and root worker block physical updates. No UI switch or donation can override these gates.
+The default diagnostic app and root worker block physical updates. The signed community release supports both targets on the tested platform.
 
 ## Reference check on 2026-12-13
 
@@ -19,7 +19,7 @@ One Pocket FIT Elite running Android 16, build 01.00_20260409_private_user, was 
 | Backup | Private original retained across app restart and update. Both 58,568-byte exports matched their private references byte for byte | No MCU readback |
 | Recovery | No recovery attempted | A vendor procedure for this physical board remains necessary |
 
-The [transport review](Transport-review.md) details the verified staging bridge, vendor selection logic and observed port lifecycle. Actual transfers remain locked.
+The [transport review](Transport-review.md) details the verified staging bridge, vendor selection logic and observed port lifecycle. The initial diagnostic checks did not include transfers.
 
 ## Controller evidence
 
@@ -48,8 +48,36 @@ One Pocket FIT Elite on Android 16, build 01.00_20260409_private_user, USB power
 
 The initial check produced early pipe-close warnings from display and power dumps after grep found the requested line. The final script drains both streams and checks producer failure. Mock tests cover a truncated display report, partial stop, respawn, competing ownership and unresolved recovery. The physical pause was not repeated. Samples cannot exclude a restart between observations or prove exclusive access during a transfer.
 
-## Release decision
+## Receive-only rehearsal · 2026-12-15
 
-The desktop updater waits at least five seconds with the screen off. Its successful transcript shows 1,010 acknowledgments followed by quit and startup. The earlier capture ending at a boot marker contains no proof of a safe return without transmission. Starting Android services does not take the MCU out of its bootloader. A known non-writing exit is required before a supervised receive-only rehearsal. The Android worker still requires Asleep and display OFF. Dozing alone never authorizes entry.
+A separate private build of the same application packaged only the receive helper. On one Pocket FIT Elite the detached observer reported RX_SLEEP, RX_READY, RX_RESTORE and RX_MARKER. The 38,326-byte capture contained one bootloader marker at its end. The UART was opened read-only, the driver TX counter was unchanged, exclusivity was released and the vendor service baseline returned. The owner reported normal operation after turning the display off and back on. Capture stopped at the boot marker. No later startup marker was recorded. The result cannot distinguish a screen effect from a timeout or establish recovery after interrupted writes.
 
-Both write paths stay disabled. Future acceptance requires a proven recovery procedure, a successful supervised receive-only rehearsal and separate owner authorization for each write. Verify the backed-up stock v8 first, then Alpha 6, including ordered acknowledgments, startup, power restoration, input and calibration on Android and Armada OS. Release signing and publication remain pending.
+## Controlled stock v8 trial
+
+Diagnostic and CI packages block both targets. A private stock-only build uses the SHA-256 of the completed receive log, a matching closed root ticket and an independent verified stock file. Preparation consumes one attempt. Reinstalling the app cannot reset that root record. The trial is supervised and has no automatic retry.
+
+The trial follows the rehearsed physical display OFF check for at least five seconds with power and UART owner checks. Android must report Asleep or Dozing. The receive capture did not establish which state occurred. Dozing by itself is insufficient. A double beep requires a fresh ready transcript and the intended engine as sole sampled port owner. Before accepting a second manual confirmation, the app verifies the bootloader marker, original session, awake power guard and paused services. The worker verifies the UART owner by PID, parent and executable identity. Sampling cannot eliminate every race.
+
+An unresolved session remains blocked. Never automatically retry or reboot. Require 1,010 ordered ACKs, quit, normal startup, clean exit and a root release record before a supervised manual restart. After restart the expected GameWindow baseline is permitted. Verify input and restoration of both power settings and services before closing the session.
+
+## Supervised Android transfers
+
+The private build completed one stock v8 transfer on a Pocket FIT Elite. All 1,010 packets received ordered acknowledgements in 34.589 seconds from the first transmission to the last ACK. The log recorded quit, normal startup and zero exit codes. UART release was verified before reboot. There was no independent flash readback. After a manual Android reboot, GameWindow regained sole observed UART ownership and Android detected the controller. AYASettings remained stopped until launched manually. Automatic recovery of both apps is unverified. The operator reported testing the controls out of sequence on the first attempt. The repeat test passed and the app saved the confirmation. The session closed with no active ticket, both original power settings restored and GameWindow as the sole observed UART owner.
+
+The subsequent supervised Alpha 6 session used the same handheld. Its 3,050-line transcript matched the Alpha 6 header and all 1,010 ordered acknowledgements. The first transmission to the last ACK took 34.974 seconds. Quit, startup, both exit codes, the original boot release record and a later Android boot were verified. The input file and helper hashes matched the reference. This verifies the transfer protocol without reading back MCU Flash.
+
+The early post-reboot check inspected the previous stock directory. A trial-specific parser change then misclassified Alpha 6 as stock. The fix selects the parser using the operation recorded in the active ticket. A wrong-target log is rejected. After AYASettings was opened manually, the corrected build offered the controller check and the owner passed it. The active ticket was archived, both saved power values matched, the app saved the input confirmation and the only observed UART owner was GameWindow.
+
+## Community candidate
+
+Both preparation dialogs and the enlarged Navigation and Power guide were checked on the Elite. Both attempts were declined before preparation. The combined APK has not performed another physical write. Automated cases cover missing AYASettings, wrong-target transcripts, lost closure responses, power and service failures, invalid backups and reused authorization.
+
+### Optional external power
+
+The battery threshold remains 60% even with USB or AC power. The worker acquires a timed kernel CPU wake lock before pausing services. This allows the deliberate display-off interval. It checks lock ownership before engine launch, the ready signal and authorization. The lock is released on pre-engine failure or child exit and expires after 40 minutes if the worker goes away. The window flag and Android's effective 40-minute screen timeout guard against idle screen-off after wake. The existing session cleanup restores the previous screen timeout and plugged-in setting. A manual press of Power can still turn the screen off.
+
+Mock checks cover both power sources, unknown or low charge, a shorter effective timeout, loss of the CPU lock between checks and both firmware targets. On one USB-powered Elite, isolated power checks verified acquisition, independent timed expiry with a two-second test lock, explicit release, the effective timeout and restoration of both settings. No UART access or bootloader entry was involved. Battery-only transfers remain untested.
+
+## Public alpha scope
+
+The owner reported normal gameplay on Android and Armada OS after installing Alpha 6 on this Elite. The app runs on Android. The Armada OS result is a gameplay observation with the same controller firmware. There was no instrumented Armada OS capture. Results on one unit cannot establish a permanent fix or guarantee recovery after a partial transfer. The signed release contains the same 15 application entries as the tested combined APK. Never share original images, private logs, signing material or trial builds.

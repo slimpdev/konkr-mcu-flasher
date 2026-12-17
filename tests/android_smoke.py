@@ -2,6 +2,7 @@
 from pathlib import Path
 import subprocess
 import time
+import uuid
 import xml.etree.ElementTree as ET
 import re
 
@@ -22,16 +23,23 @@ def capture(name):
 
 
 def screen(label):
-    for _ in range(5):
+    labels = {}
+    for attempt in range(5):
         time.sleep(1)
-        shell("uiautomator", "dump", "/data/local/tmp/ui.xml")
-        tree = ET.fromstring(shell("cat", "/data/local/tmp/ui.xml"))
+        # During cold launch Android can return a null root with exit code 0.
+        # A fresh path prevents an earlier screen from satisfying an assertion.
+        path = f"/data/local/tmp/konkr-ui-{uuid.uuid4().hex}.xml"
+        try:
+            shell("uiautomator", "dump", path)
+            tree = ET.fromstring(shell("cat", path))
+        except (subprocess.CalledProcessError, ET.ParseError) as error:
+            print(f"UI snapshot {attempt+1}/5 for {label!r} failed: {error}")
+            continue
         labels = {n.get("text"): n for n in tree.iter("node")}
         if any(value and value.casefold()==label.casefold() for value in labels):
-            assert "Support development" not in labels
             return labels
     capture("error")
-    raise AssertionError(list(labels))
+    raise AssertionError((label, list(labels)))
 
 
 def tap(node):
@@ -74,6 +82,7 @@ shell("settings", "put", "system", "user_rotation", "0")
 shell("input","keyevent","KEYCODE_WAKEUP")
 shell("wm","dismiss-keyguard")
 home=start()
+assert home["Support developer"].get("clickable") == "true"
 capture("portrait")
 tap(home["Check compatibility"])
 checks=screen("Compatibility checks")

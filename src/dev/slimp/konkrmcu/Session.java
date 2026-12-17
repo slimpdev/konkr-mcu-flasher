@@ -6,16 +6,25 @@ import java.util.List;
 /** Reconstruct from the root ticket and its transcript, never from a saved UI screen. */
 public final class Session {
     public enum State {
-        IDLE, COMPATIBILITY_CHECK, IMAGE_VERIFIED, PREPARING, WAITING_FOR_BOOTLOADER,
+        IDLE, COMPATIBILITY_CHECK, IMAGE_VERIFIED, PREPARING, WAIT_SCREEN, UART_READY, WAITING_FOR_BOOTLOADER,
         WAITING_FOR_WRITE_AUTHORIZATION, WRITING, TRANSFER_CONFIRMED,
-        CONTROLLER_CHECK_REQUIRED, COMPLETED, FAILED, RECOVERY_REQUIRED
+        VENDOR_RESTART_REQUIRED, CONTROLLER_CHECK_REQUIRED, COMPLETED, FAILED, RECOVERY_REQUIRED
     }
 
     public static final class Checks {
-        public boolean platform, root, helper, uart, free, powered, input, recovery,
+        public boolean platform, root, helper, uart, uartBaseline, input, backupVerified,
             mobileValidated, image, idle;
         public boolean hardware;
         public int battery = -1;
+
+        public boolean batteryReady() { return battery>=60 && battery<=100; }
+
+        // The image and backup can be missing when the user checks before importing.
+        // Re-evaluate those, the pad and power on return from the file picker.
+        public boolean reusableDeviceCheck() {
+            return platform && root && helper && hardware && uart && uartBaseline && idle && mobileValidated
+                && batteryReady();
+        }
 
         public List<String> blockers() {
             List<String> why = new ArrayList<>();
@@ -24,11 +33,11 @@ public final class Session {
             if (!helper) why.add("Helper execution or journal access unconfirmed.");
             if (!hardware) why.add("Reference Elite controller not detected.");
             if (!uart) why.add("UART unavailable or unconfirmed.");
-            else if (!free) why.add("UART busy or ownership unknown.");
+            else if (!uartBaseline) why.add("Expected GameWindow UART ownership and service baseline unconfirmed.");
             if (!input) why.add("Controller operation unconfirmed.");
-            if (!recovery) why.add("Vendor recovery unverified.");
+            if (!backupVerified) why.add("Independent stock backup unconfirmed.");
             if (!idle) why.add("Prior session unresolved or unknown.");
-            if (!powered || battery < 60 || battery > 100) why.add("Connect USB or AC power and charge to at least 60%.");
+            if (!batteryReady()) why.add("A verified battery level of at least 60% is required.");
             if (!image) why.add("Import exact stock v8.");
             if (!mobileValidated) why.add("Screen-off procedure pending hardware validation.");
             return why;
@@ -46,9 +55,20 @@ public final class Session {
         TransferReport report = TransferReport.parse(partial ? log.substring(0,log.lastIndexOf('\n')+1) : log,stock);
         State s = State.RECOVERY_REQUIRED;
         if (!report.invalid) {
-            if (status.equals("PREPARING") && log.isEmpty()) {
+            if (status.equals("CANCELLED_BEFORE_ENGINE") && log.isEmpty()) {
+                s=State.FAILED;
+            } else if (status.equals("PREPARING") && log.isEmpty()) {
                 s = State.PREPARING;
-            } else if (status.equals("FINISHED 0 FREE") && report.complete) {
+            } else if (status.equals("WAIT_SCREEN") && log.isEmpty()) {
+                s=State.WAIT_SCREEN;
+            } else if (status.equals("UART_READY") && report.lines==3 && log.endsWith("\n")) {
+                s=State.UART_READY;
+            } else if (report.complete && log.endsWith("\n") && restarted && status.equals("CLOSED")) {
+                s=State.COMPLETED;
+            } else if (report.complete && log.endsWith("\n") && restarted && status.equals("FINISHED 0 SETTINGS")) {
+                s=State.VENDOR_RESTART_REQUIRED;
+            } else if (report.complete && log.endsWith("\n") &&
+                    (status.equals("FINISHED 0 FREE") || (restarted && status.equals("FINISHED 0 RESTORED")))) {
                 s = restarted && controller ? State.CONTROLLER_CHECK_REQUIRED : State.TRANSFER_CONFIRMED;
             } else if (running) {
                 if (report.lines >= 6) s=State.WRITING;

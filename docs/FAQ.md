@@ -1,8 +1,12 @@
 # FAQ
 
-**Will this test APK fix my RT today?**
+**Will this fix every unexpected RT press?**
 
-It can test the controller, prepare Alpha 6 and review a saved transfer. It cannot perform a physical update. Both write buttons remain locked until hardware validation.
+The diagnostic APK tests input and prepares files only. The signed community release supports both targets. The owner completed both transfers using supervised builds on one Elite. The patch cannot guarantee a fix for every cause of false RT input.
+
+**Can I run on battery power?**
+
+Yes. Charge to at least 60% before starting. A charger is recommended for both operations. The worker checks the battery again before authorization, keeps the CPU awake and verifies the effective Android screen timeout. Press Power only when prompted for firmware mode. The automatic sleep guard cannot prevent a manual screen-off. A battery-only firmware transfer has not been validated.
 
 **Why does the version look unchanged?**
 

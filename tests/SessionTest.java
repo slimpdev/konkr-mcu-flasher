@@ -14,6 +14,34 @@ public class SessionTest {
         for (java.lang.reflect.Field f: c.getClass().getFields())
             if (f.getType()==boolean.class) f.setBoolean(c,true);
         check(c.blockers().isEmpty());
+        check(!new Session.Checks().reusableDeviceCheck());
+        check(c.reusableDeviceCheck());
+        c.image=false;
+        c.backupVerified=false;
+        check(c.reusableDeviceCheck() && !c.blockers().isEmpty());
+        c.image=true;
+        check(c.reusableDeviceCheck() && !c.blockers().isEmpty());
+        c.backupVerified=true;
+        check(c.blockers().isEmpty());
+        for (String required:new String[]{"root","helper","idle","platform","hardware","uart","uartBaseline","mobileValidated"}) {
+            java.lang.reflect.Field field=Session.Checks.class.getField(required);
+            field.setBoolean(c,false);
+            check(!c.reusableDeviceCheck());
+            field.setBoolean(c,true);
+        }
+        for(int level:new int[]{-1,0,59,101}) {
+            c.battery=level;
+            check(!c.batteryReady() && !c.reusableDeviceCheck() && !c.blockers().isEmpty());
+        }
+        for(int level:new int[]{60,76,100}) {
+            c.battery=level;
+            check(c.batteryReady() && c.reusableDeviceCheck() && c.blockers().isEmpty());
+        }
+        c.battery=60;
+        c.uartBaseline=false;
+        check(c.blockers().stream().anyMatch(x->x.contains("GameWindow")));
+        c.uartBaseline=true;
+        check(c.blockers().isEmpty());
         for (java.lang.reflect.Field f: c.getClass().getFields()) if (f.getType()==boolean.class) {
             f.setBoolean(c,false);
             check(!c.blockers().isEmpty());
@@ -26,6 +54,10 @@ public class SessionTest {
         check(!c.blockers().isEmpty());
         for (boolean restore : new boolean[]{true,false}) {
             check(Session.read("PREPARING","",restore,false,false).state==PREPARING);
+            check(Session.read("CANCELLED_BEFORE_ENGINE","",restore,false,false).state==FAILED);
+            check(Session.read("CANCELLED_BEFORE_ENGINE","WAIT_ARM\n",restore,false,false).state==RECOVERY_REQUIRED);
+            check(Session.read("PREPARE_FAILED","",restore,false,false).state==RECOVERY_REQUIRED);
+            check(Session.read("WAIT_SCREEN","",restore,false,false).state==WAIT_SCREEN);
             check(!Session.read("PREPARING","",restore,true,true).calibrationAllowed());
             check(Session.read("PREPARING",TransferReport.start(restore)[0],restore,true,true).state==RECOVERY_REQUIRED);
             StringBuilder b = new StringBuilder();
@@ -35,6 +67,7 @@ public class SessionTest {
                 i++;
                 Session live=Session.read("RUNNING",b.toString(),restore,false,false);
                 check(!live.calibrationAllowed());
+                check((Session.read("UART_READY",b.toString(),restore,false,false).state==UART_READY)==(i==3));
                 check((live.state==WAITING_FOR_WRITE_AUTHORIZATION)==(i==5));
                 check(Session.read("FINISHED 1 BUSY",b.toString(),restore,true,true).state==RECOVERY_REQUIRED);
             }
@@ -42,8 +75,24 @@ public class SessionTest {
             for (String e:TransferReport.END) b.append(e).append('\n');
             String log=b.toString();
             check(Session.read("RUNNING",log,restore,true,true).state==WRITING);
+            check(Session.read("FINISHED 0 SETTINGS",log,restore,true,true).state==VENDOR_RESTART_REQUIRED);
+            check(!Session.read("FINISHED 0 SETTINGS",log,restore,true,true).calibrationAllowed());
+            check(Session.read("CLOSED",log,restore,true,true).state==COMPLETED);
+            for(String status:new String[]{"CLOSED","FINISHED 0 SETTINGS","FINISHED 0 RESTORED"}) {
+                check(Session.read(status,log,!restore,true,true).state==RECOVERY_REQUIRED);
+                check(Session.read(status,log,restore,false,true).state==RECOVERY_REQUIRED);
+                check(Session.read(status,log.substring(0,log.length()-1),restore,true,true).state==RECOVERY_REQUIRED);
+            }
             check(Session.read("FINISHED 0 FREE",log,restore,false,true).state==TRANSFER_CONFIRMED);
             check(Session.read("FINISHED 0 FREE",log,restore,true,false).state==TRANSFER_CONFIRMED);
+            check(Session.read("FINISHED 0 RESTORED",log,restore,true,true).state==CONTROLLER_CHECK_REQUIRED);
+            check(Session.read("FINISHED 0 RESTORED",log,restore,true,false).state==TRANSFER_CONFIRMED);
+            check(Session.read("FINISHED 0 RESTORED",log,restore,false,true).state==RECOVERY_REQUIRED);
+            check(Session.read("FINISHED 0 UNKNOWN",log,restore,true,true).state==RECOVERY_REQUIRED);
+            check(Session.read("FINISHED 1 RESTORED",log,restore,true,true).state==RECOVERY_REQUIRED);
+            check(Session.read("FINISHED 0 RESTORED",log.substring(0,log.lastIndexOf("EXIT_CODE")),restore,true,true).state==RECOVERY_REQUIRED);
+            check(Session.read("FINISHED 0 RESTORED",log.substring(0,log.length()-1),restore,true,true).state==RECOVERY_REQUIRED);
+            check(Session.read("FINISHED 0 FREE",log.substring(0,log.length()-1),restore,true,true).state==RECOVERY_REQUIRED);
             for (int n=0;n<3;n++) check(Session.read("FINISHED 0 FREE",log,restore,true,true).calibrationAllowed());
             check(!TransferReport.parse(log,!restore).complete);
             for (String broken:new String[]{log+"EXIT_CODE 0\n",log.replace("WAIT_ARM\n",""),
@@ -51,7 +100,10 @@ public class SessionTest {
                     log.replace("TX_BLOCK 0 ","TX_BLOCK 1 "),log.replace("STARTUP_MARKER 1","STARTUP_MARKER 0"),
                     log.replace("QUIT_SENT 1","QUIT_SENT 0"),log.replace("T_MS 99\n","T_MS 0\n"),
                     log.replace("BOOT_MARKER VERIFIED","BAD"),log.replace("ACKS_VERIFIED 1010","ACKS_VERIFIED 1011")})
-                check(Session.read("FINISHED 0 FREE",broken,restore,true,true).state==RECOVERY_REQUIRED);
+                {
+                    check(Session.read("FINISHED 0 FREE",broken,restore,true,true).state==RECOVERY_REQUIRED);
+                    check(Session.read("FINISHED 0 RESTORED",broken,restore,true,true).state==RECOVERY_REQUIRED);
+                }
         }
         System.out.println("PASS "+checks+" session assertions");
     }

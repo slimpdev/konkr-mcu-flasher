@@ -48,3 +48,12 @@ UNTESTED Bootloader, on-device transfer, post-write reminder through a physical 
 
 See docs/Hardware-validation.md for the scope of each observation.
 See the MCU Android run for each revision's emulator checks and screenshots.
+
+2026-12-15 | PR 1 | Offline review, no device operation
+PASS 159 session assertions and 24 UI evidence checks.
+PASS Desktop Alpha 6 transcript replay with simulated pre-boot and restored ownership.
+PASS Incomplete or ambiguous session evidence rejected, including failed preparation.
+PASS Shell completion branch with simulated reboot, ownership, power and service failures.
+PASS Both ARM64 targets, ten emulated transfer cases each with private reference images.
+PASS Original PC rollback files and both reference hashes, unchanged packaged native helpers.
+BLOCKED Non-writing recovery from bootloader remains unverified. Dozing alone is insufficient evidence.

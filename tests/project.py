@@ -15,6 +15,8 @@ for name in tracked:
     if p.is_symlink() or p.stat().st_size > 250_000 or p.stat().st_size == 58_568:
         raise ValueError("Unexpected file type or size in " + name)
     guides = {
+        "docs/screenshots/home.png": "47a93cec6364f405a6e1e6fde6c9ebbdaa27744fded51c41d2ada09300e8b1bb",
+        "docs/screenshots/controller.png": "0cf7730c92576fd4ee9d45555dfae734baa8a0db701f84264d07cc03fecb87d9",
         "assets/calibration.png": "c88eaa593fbda997ed97a1c8e15763f49b4298dbb9167d3061e4132be01e5dd1",
         "assets/firmware-mode.png": "ce4ea20f6cc80494b8175d96e809d6c3b22691374695d9bcce7c24e678c36947",
     }

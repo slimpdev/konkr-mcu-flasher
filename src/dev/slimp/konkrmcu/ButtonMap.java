@@ -14,8 +14,11 @@ import java.io.InputStream;
 
 /** Author-supplied reference plates. Viewing one never advances a session. */
 final class ButtonMap extends ImageView {
-    ButtonMap(Context context,boolean boot) {
+    enum ViewMode { CALIBRATION, FIRMWARE, FIRMWARE_PREVIEW }
+
+    ButtonMap(Context context,ViewMode mode) {
         super(context);
+        boolean boot=mode!=ViewMode.CALIBRATION;
         String description=boot?"Navigation above the left stick and Power on the top edge."
             :"Hold RB, LB, D-pad Left and B together only if calibration is needed.";
         setContentDescription(description+" Tap to enlarge.");
@@ -24,7 +27,10 @@ final class ButtonMap extends ImageView {
         try(InputStream in=context.getAssets().open(boot?"firmware-mode.png":"calibration.png")) {
             Bitmap guide=BitmapFactory.decodeStream(in);
             if(guide==null) return;
-            setImageBitmap(guide);
+            // Show only the two console views and their callouts in the preparation dialog.
+            // Coordinates refer to the unscaled original. A tap still opens the entire guide.
+            boolean preview=mode==ViewMode.FIRMWARE_PREVIEW && guide.getWidth()==1920 && guide.getHeight()==1080;
+            setImageBitmap(preview ? Bitmap.createBitmap(guide,72,187,1404,615) : guide);
             setOnClickListener(v->{
                 Dialog d=new Dialog(context,android.R.style.Theme_Material_NoActionBar_Fullscreen);
                 LinearLayout panel=new LinearLayout(context);

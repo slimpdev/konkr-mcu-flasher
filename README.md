@@ -1,56 +1,50 @@
-# KONKR MCU Flasher · Community Edition
+# KONKR MCU Flasher
 
-**v0.1.0-alpha · diagnostic build · physical installation and rollback locked**
+**Pocket FIT Elite · Android app v0.1.0-alpha · Controller firmware v8.1 Alpha 6**
 
-This unofficial Android app prepares the v8.1 Alpha 6 SPI stability fix for the KONKR Pocket FIT Elite using the exact KR02 B stock v8 application image. The two-byte change runs inside the controller. It applies no Android input filter and could affect controller behavior under both Android and Linux. The existing [Input Fix](https://github.com/slimpdev/konkr-pocket-fit-input-fix) is a separate project with different risks.
+Does moving the right stick sometimes register a right-trigger press? This community app lets you test for that symptom, prepare a two-byte controller firmware patch locally and install it from Android. It can also restore the exact original stock v8 on a working controller. The change runs inside the controller, so it can affect input in both Android and Armada OS.
 
-**A failed MCU write can disable the controller.** The previous desktop workflow was tried on one handheld. [On-device diagnostics](docs/Hardware-validation.md) worked on one Elite. Physical installation and recovery through Android remain untested. Do not enter the bootloader for this test build.
+[**Download the signed APK**](https://github.com/slimpdev/konkr-mcu-flasher/releases/download/v0.1.0-alpha/KONKR-MCU-Flasher-0.1.0-alpha.apk) · [Checksums and release notes](https://github.com/slimpdev/konkr-mcu-flasher/releases/tag/v0.1.0-alpha) · [Installation](docs/Installation.md) · [Recovery](docs/Recovery.md)
 
-## Project structure
+> [!WARNING]
+> **Experimental firmware for one tested Pocket FIT Elite configuration.** A failed write can disable the controller. If your controls work normally, there is no need to flash. Read the recovery guide first. Never retry an interrupted write automatically.
 
-| Component | Source |
-|---|---|
-| Android app v0.1.0-alpha | [Java UI and session manager](src/dev/slimp/konkrmcu), [Android manifest](AndroidManifest.xml) |
-| MCU firmware v8.1 Alpha 6 | [Patch definition](patches/kr02-b-v8.1-alpha6.json), [local patcher](src/dev/slimp/konkrmcu/FirmwarePatch.java) |
-| Installation and stock recovery | [ARM64 engine](native/engine.c), [detached worker](assets/session.sh) |
-| Evidence and validation | [Research](docs/Research.md), [tests](tests), [test results](TEST-RESULTS.txt) |
+| Compatibility and local patch verification | Controller test during a stick and trigger check |
+|:---:|:---:|
+| [![Home screen showing verified stock v8 and Ready status](docs/screenshots/home.png)](docs/screenshots/home.png) | [![Controller test showing both sticks, LT and RT readings, buttons and trigger peaks](docs/screenshots/controller.png)](docs/screenshots/controller.png) |
 
-The Android app and MCU firmware have independent versions. This repository builds without a checkout of Input Fix. Its original five MCU commits were extracted from [the preview branch](https://github.com/slimpdev/konkr-pocket-fit-input-fix/tree/29e8fc20e2d1cc73d33a94a756790b6b5d4b9237/mcu-android). Each imported commit records its source revision.
+## Before you start
 
-## Try the diagnostic build
+- **Hardware** — Pocket FIT Elite, SM8750P, Android 16 build `01.00_20260409_private_user`, a working built-in controller and the supported vendor `xsu` environment. Other variants and Android builds are blocked.
+- **Original file** — supply your own authorized KR02 **B** stock v8 application image, 58,568 bytes. The app verifies the full SHA-256, creates Alpha 6 locally and checks the result. Neither image is distributed. An AB package or a dump of an already patched controller cannot substitute for stock v8.
+- **Power** — at least 60% battery. A charger is recommended. The mobile transfer trials used external power. Battery-only flashing remains unverified.
+- **Backups** — keep the original file on a separate device. Import verifies a protected stock copy or creates one. The app cannot read back the MCU or determine its installed version from the file.
 
-Build from source using the [build guide](docs/Build.md) or select a successful [MCU Android workflow run](https://github.com/slimpdev/konkr-mcu-flasher/actions/workflows/mcu-android.yml) and download the test artifact. Check its SHA-256 against the included SHA256SUMS.
+Use **Test controller** first. Circle the right stick with both triggers released and watch the RT peak. Then test real LT and RT travel, both sticks and the buttons. Follow the [full input check](docs/Calibration.md).
 
-1. Read the [compatibility matrix and installation guide](docs/Installation.md). All app text is in English.
-2. Select **Check compatibility**. A blocked status is expected. On the exact reference platform this requests the vendor root identity and tests a helper with empty input. It never requests a firmware write.
-3. Use **Test controller** and follow the [calibration guide](docs/Calibration.md). You can do this without root.
-4. If you have an authorized original, import it through the system picker. Keep a separate private backup. The app creates and checks Alpha 6 locally. Neither image ships with the app.
+Import the original file. The app reuses a successful device check from this launch or runs it automatically. **Ready** enables preparation. Each operation requires a fresh check and two manual confirmations. Follow the [step-by-step guide](docs/Installation.md) and wait for the app's cues. Do not try the firmware-mode shortcut on its own.
 
-See [Recovery](docs/Recovery.md), [FAQ](docs/FAQ.md), [Technical research](docs/Research.md), [Build and test](docs/Build.md), [Security](SECURITY.md), [Changelog](CHANGELOG.md) and [release gates](docs/Hardware-validation.md).
+After a confirmed transfer, follow the restart prompt, reopen Flasher and repeat the controller test. Reset calibration only if needed. If the result is uncertain, preserve the session and follow [Recovery](docs/Recovery.md).
 
-## What the test build can verify
+## How we got here
 
-The home screen shows separate results for device checks, vendor root, the private helper, UART ownership, firmware and power. **Not checked** means evidence is missing. **Action required** identifies a step you can take. A busy UART blocks installation even when root access passes.
+We recorded controller traffic alongside Android input while moving the right stick without touching the triggers. On Alpha 5, eight unexpected RT events matched values already present in the incoming SPI data. Raising interrupt priority had not solved it. Alpha 6 instead limits how long the controller polls the SPI busy flag. One 120-second capture then showed **zero unexpected RT events in 21,173 complete polls**. Timing differed between runs, so the exact physical cause remains open.
 
-The controller test shows raw stick position, trigger travel and RT peak. Start with both triggers released. Follow the prompts through a right-stick sweep, full travel, button presses and release. A quiet RT alone cannot enable confirmation.
+The Android port grew out of the PC 0.13.0 flasher. We verified the application image layout, handled GameWindow's ownership of the serial port, rehearsed bootloader detection without sending data and tested stock restoration before installing Alpha 6. Both supervised Android trials recorded 1,010 ordered acknowledgements and controller startup. The owner subsequently reported normal gameplay on Android and Armada OS on that Elite.
 
-**Screen-off dry run** observes Android sleep and wake events in a separate process. It cannot access the MCU transport. Dozing and full sleep have different results. Neither unlocks an update.
+[Read the investigation with annotated logs](docs/Research.md) · [Hardware validation](docs/Hardware-validation.md) · [Flash layout](docs/Flash-layout.md) · [UART ownership](docs/Ownership.md)
 
-## Transport investigation
+## Source and verification
 
-[Vendor behavior, root staging, safety review and proposed receive-only rehearsal](docs/Transport-review.md). Compatibility checks use random files to test both staging paths. The receive-only instrument has no enabled hardware launch route.
+The [Android app](src/dev/slimp/konkrmcu), [patch definition](patches/kr02-b-v8.1-alpha6.json), [ARM64 transfer engine](native/engine.c) and [session worker](assets/session.sh) live in this repository. The original five MCU commits retain their authorship from the [preview branch](https://github.com/slimpdev/konkr-pocket-fit-input-fix/tree/29e8fc20e2d1cc73d33a94a756790b6b5d4b9237/mcu-android). The [Android Input Fix](https://github.com/slimpdev/konkr-pocket-fit-input-fix) is a separate project.
 
-## Controller guides
+GitHub Actions produces **diagnostic builds with writing disabled**. Use the signed release above for the community build. Test builds use different signing keys. Never uninstall or clear data with an unresolved session.
 
-Open **Controller calibration** or **Recovery guide** and tap the illustration to enlarge it. The left Navigation button is above the left stick. The lower drawing looks down at the top edge. The firmware-mode guide is for identifying controls only. **Do not perform its steps with this build.** No ready signal is issued.
+[Build and tests](docs/Build.md) · [FAQ](docs/FAQ.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [License](LICENSE)
 
-[Calibration reset](assets/calibration.png) · [Firmware-mode reference](assets/firmware-mode.png) · [Application image layout](docs/Flash-layout.md)
+## Acknowledgements
 
-## Validation status
-
-One supervised service-only check observed six display-off samples in Dozing with no listed UART owner. The controller worked after restoration. The test did not open the port or enter firmware mode. The former exclusive wake test remains retired after two GameWindow crashes. See [hardware validation](docs/Hardware-validation.md) and [ownership history](docs/Ownership.md).
-
-The desktop success log documents recovery after a completed transfer. Safe exit from the bootloader without a write remains unverified. This build ships as a single diagnostic APK for testing. There is no public release.
+Thank you to **AYANEO Support** for their help throughout the investigation. This unofficial community project is maintained independently by slimpdev.
 
 ## Support Development
 
@@ -58,6 +52,6 @@ The desktop success log documents recovery after a completed transfer. Safe exit
 
 This project is free and open source, developed independently for the KONKR community. If it helped fix your controller, consider supporting its development.
 
-Support is entirely voluntary. Every feature and firmware operation is free. There are no ads, trackers, payment SDKs or donation prompts. The optional **Support development** link stays hidden on the home screen and in About until the author supplies a verified HTTPS address in [Config.java](src/dev/slimp/konkrmcu/Config.java). It opens outside the app.
+Support is entirely voluntary. Every feature and firmware operation is free. There are no ads, trackers, payment SDKs or donation prompts. Select [**Support developer**](https://ko-fi.com/slimpdev) in the Device panel or About to open Ko-fi in your browser.
 
 The [MIT license](LICENSE) covers project code. The bundled [Roboto Mono](https://github.com/googlefonts/RobotoMono/tree/7bf0b33178844cc7d0c9915b746ece1be7f46bea) uses the [SIL Open Font License](assets/OFL.txt). No vendor firmware distribution rights are implied.

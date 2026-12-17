@@ -1,6 +1,7 @@
 """Build only test artifacts. Never stage firmware in the APK tree."""
 import hashlib
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -59,6 +60,8 @@ def audit(apk, folder):
             raise ValueError("Unexpected APK entries: " + repr(set(z.namelist()) - allowed))
         for guide in ("assets/calibration.png", "assets/firmware-mode.png"):
             assert z.read(guide) == Path(guide).read_bytes()
+        if z.read("assets/session.sh") != package_script("assets/session.sh").encode():
+            raise ValueError("Wrong trial policy")
         for name in z.namelist():
             blob = z.read(name)
             if len(blob) == 58568 or b"\xa0\x58\x00\x20\x9d\xc1\x00\x08" in blob:
@@ -106,6 +109,34 @@ def diagnostics(folder,key):
     print(sha(apk),apk)
 
 
+def package_script(path):
+    text=Path(path).read_text(encoding="utf8")
+    receipt=os.environ.get("MCU_STOCK_TRIAL","")
+    alpha=os.environ.get("MCU_ALPHA_TRIAL","")
+    if path=="assets/session.sh" and os.environ.get("MCU_COMMUNITY"):
+        if (os.environ["MCU_COMMUNITY"]!="1" or os.environ.get("CI") or receipt or alpha or
+                len(sys.argv)!=6 or sys.flags.optimize or
+                sha(Path(sys.argv[1]))!="fd48a4b0852e3f888874cf1acce4ca2cfd7225ad3b40581e144d69a6a9f1e3cd" or
+                sha(Path(sys.argv[2]))!="23b688c47f481ba1128fb61a805c63d131a9853380eaef96dc46b8e81dad0ff3"):
+            raise ValueError("Community candidate requires both verified images and three offline transcripts")
+        # OfflineTest must already have parsed all three logs. Do not embed private receipts.
+        assert text.count("community=disabled")==1
+        return text.replace("community=disabled","community=enabled")
+    if path=="assets/session.sh" and (receipt or alpha):
+        if os.environ.get("CI") or not re.fullmatch("[0-9a-f]{64}",receipt):
+            raise ValueError("Invalid local stock trial")
+        if len(sys.argv)<2 or sha(Path(sys.argv[1]))!="fd48a4b0852e3f888874cf1acce4ca2cfd7225ad3b40581e144d69a6a9f1e3cd":
+            raise ValueError("Verified private stock backup required")
+        assert text.count("trial=disabled")==1
+        text=text.replace("trial=disabled","trial="+receipt)
+        if alpha:
+            if len(sys.argv)<5 or sha(Path(sys.argv[4]))!=alpha:
+                raise ValueError("Verified closed stock transcript required")
+            assert text.count("stock_log=disabled")==1
+            text=text.replace("stock_log=disabled","stock_log="+alpha)
+    return text
+
+
 def build(folder):
     tests, classes, dex = [folder/p for p in ("tests", "classes", "dex")]
     for p in (tests, classes, dex):
@@ -118,6 +149,10 @@ def build(folder):
     run('java', '-cp', tests, 'ImportTest', *sys.argv[1:])
     run("java", "-cp", tests, "dev.slimp.konkrmcu.UiTest")
     native(folder)
+    if os.environ.get("MCU_COMMUNITY"):
+        if (sha(folder/"stock")!="fbb976de780654810c167a7273e71e92022c10db007acf129d82a4ab5583d7d2" or
+                sha(folder/"alpha6")!="93338c0d8b61c6932d6a2e61dab86da10460e2919c71a1498e799170c913dfd0"):
+            raise ValueError("Unvalidated ARM64 helper")
     if os.environ.get("MCU_NATIVE_ONLY"):
         return
     run(*javac, "-classpath", JAR, "-d", classes, *SRC.glob("*.java"))
@@ -131,7 +166,7 @@ def build(folder):
         for path in ("assets/OFL.txt","assets/RobotoMono-Regular.ttf","assets/calibration.png","assets/firmware-mode.png"):
             z.write(path,path)
         for script in ("assets/bridge.sh", "assets/session.sh", "assets/rehearsal.sh"):
-            z.writestr(script, Path(script).read_text(encoding="utf8"))
+            z.writestr(script, package_script(script))
         for name in ("alpha6", "stock", "receive"):
             z.write(folder/name, "assets/"+name)
     run(tool("zipalign"), "-f", "-p", "4", raw, aligned)

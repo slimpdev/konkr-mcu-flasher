@@ -13,7 +13,7 @@ unzip -p "$apk" "assets/$script" > task
 check task "$sha"
 case "$verb" in
     servicecheck) exit 24 ;;
-    fixture|prepare)
+    fixture|prepare|backup)
         src=/data/user/0/dev.slimp.konkrmcu/no_backup/stage-${dir##*/call-}
         [ -f "$src" ] && [ ! -L "$src" ] && [ "$(stat -c %u:%a:%h:%s "$src")" = "$8:600:1:58568" ] || exit 23
         dd if="$src" of=data bs=58568 count=1 2>/dev/null
