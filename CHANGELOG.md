@@ -2,6 +2,7 @@
 
 ## v0.1.0-alpha · unreleased
 
+- Made charging optional for both firmware targets and the screen-off dry run. The 60% minimum still applies. The worker now verifies a timed CPU wake lock and the effective Android screen timeout.
 - Reuse successful device checks during import, run missing checks automatically and verify a protected stock backup. Preparation still requires a fresh check.
 - Added an optional **Support developer** link to the Device panel and About.
 - Combined Alpha 6 installation and original v8 restoration in one local candidate. CI artifacts remain diagnostic.

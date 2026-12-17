@@ -12,16 +12,18 @@ public final class Session {
     }
 
     public static final class Checks {
-        public boolean platform, root, helper, uart, uartBaseline, powered, input, backupVerified,
+        public boolean platform, root, helper, uart, uartBaseline, input, backupVerified,
             mobileValidated, image, idle;
         public boolean hardware;
         public int battery = -1;
+
+        public boolean batteryReady() { return battery>=60 && battery<=100; }
 
         // The image and backup can be missing when the user checks before importing.
         // Re-evaluate those, the pad and power on return from the file picker.
         public boolean reusableDeviceCheck() {
             return platform && root && helper && hardware && uart && uartBaseline && idle && mobileValidated
-                && powered && battery>=60 && battery<=100;
+                && batteryReady();
         }
 
         public List<String> blockers() {
@@ -35,7 +37,7 @@ public final class Session {
             if (!input) why.add("Controller operation unconfirmed.");
             if (!backupVerified) why.add("Independent stock backup unconfirmed.");
             if (!idle) why.add("Prior session unresolved or unknown.");
-            if (!powered || battery < 60 || battery > 100) why.add("Connect USB or AC power and charge to at least 60%.");
+            if (!batteryReady()) why.add("A verified battery level of at least 60% is required.");
             if (!image) why.add("Import exact stock v8.");
             if (!mobileValidated) why.add("Screen-off procedure pending hardware validation.");
             return why;

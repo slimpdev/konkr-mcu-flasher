@@ -19,7 +19,7 @@ final class Backend {
     private final AtomicFile stock;
     private static final String XSU="/product/bin/xsu";
     private static final String BUILD="01.00_20260409_private_user";
-    static final String WARNING="Keep power connected. Do not press Power, retry, reboot or reset the controller.";
+    static final String WARNING="Leave any charger connected. Do not press Power, retry, reboot or reset the controller.";
     Diagnostics diagnostics=new Diagnostics();
     String lastMessage="",stageStep="";
     // Scoped to the retained activity backend. Never persist probe results across launches.
@@ -186,13 +186,10 @@ final class Backend {
         d.add("Android build",Diagnostics.observed(!Build.DISPLAY.isEmpty(),BUILD.equals(Build.DISPLAY)),
             BUILD.equals(Build.DISPLAY)?"":"Required build "+BUILD);
         Intent b=app.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-        boolean plugKnown=b!=null && b.hasExtra(BatteryManager.EXTRA_PLUGGED);
-        if(plugKnown) {
-            int plug=b.getIntExtra(BatteryManager.EXTRA_PLUGGED,0);
-            c.powered=plug==BatteryManager.BATTERY_PLUGGED_AC || plug==BatteryManager.BATTERY_PLUGGED_USB;
-            if(b.getIntExtra(BatteryManager.EXTRA_SCALE,-1)==100)
-                c.battery=b.getIntExtra(BatteryManager.EXTRA_LEVEL,-1);
-        }
+        int plug=b==null?-1:b.getIntExtra(BatteryManager.EXTRA_PLUGGED,-1);
+        boolean connected=plug==BatteryManager.BATTERY_PLUGGED_AC || plug==BatteryManager.BATTERY_PLUGGED_USB;
+        if(b!=null && b.getIntExtra(BatteryManager.EXTRA_SCALE,-1)==100)
+            c.battery=b.getIntExtra(BatteryManager.EXTRA_LEVEL,-1);
         c.hardware=c.platform && pad()!=null;
         c.input=c.hardware && ticket.getBoolean("rangeChecked",false);
         c.image=verified();
@@ -264,8 +261,8 @@ final class Backend {
         }
         d.add("Vendor recovery",UNKNOWN,"A failed write may require AYANEO support. Recovery is not guaranteed.");
         d.add("Original firmware",Diagnostics.action(true,c.image),c.image?"KR02 B application verified. Stock v8 and Alpha 6 hashes match.":"Import verified KR02 B stock v8.");
-        d.add("External power",Diagnostics.action(plugKnown,c.powered),c.powered?"":"Connect USB or AC power.");
-        d.add("Battery",Diagnostics.action(c.battery>=0 && c.battery<=100,c.battery>=60),
+        d.add("External power",connected?PASS:OPTIONAL,connected?"USB or AC power detected.":"A charger is recommended but not required.");
+        d.add("Battery",Diagnostics.action(c.battery>=0 && c.battery<=100,c.batteryReady()),
             (c.battery>=0?c.battery+"% · ":"")+"60% minimum");
         d.add("Controller",Diagnostics.action(true,c.input),c.input?"Manual test confirmed.":pad()==null?"No matching controller connected.":"Complete the controller test.");
         d.add("Screen-off procedure",Diagnostics.observed(c.mobileValidated,c.mobileValidated),
@@ -315,7 +312,7 @@ final class Backend {
         if(start) {
             if(dryActive()) throw new IOException();
             Session.Checks c=check();
-            if(!c.root || !c.helper || !c.idle || !c.powered || c.battery<60 || c.battery>100)
+            if(!c.root || !c.helper || !c.idle || !c.batteryReady())
                 throw new IOException();
             key=id();
             if(!ticket.edit().putString("dry",key).putLong("dryStarted",System.currentTimeMillis())

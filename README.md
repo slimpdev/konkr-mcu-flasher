@@ -19,7 +19,7 @@ The Android app and MCU firmware have independent versions. This repository buil
 
 ## Choose the right build
 
-The **Community alpha** candidate includes both **Install community firmware** and **Restore original firmware**. Both require a working controller, the original application image, a verified backup and a successful compatibility check. Import reuses a successful device check from the current launch or runs it automatically. **Prepare** always runs a fresh check. Read [Installation](docs/Installation.md) before starting. Never use a stock restore as an automatic response to an interrupted transfer.
+The **Community alpha** candidate includes both **Install community firmware** and **Restore original firmware**. Both require a working controller, the original application image, a verified backup, at least 60% battery and a successful compatibility check. A charger is recommended but optional. Import reuses a successful device check from the current launch or runs it automatically. **Prepare** always runs a fresh check. Read [Installation](docs/Installation.md) before starting. Never use a stock restore as an automatic response to an interrupted transfer.
 
 ## Try the diagnostic build
 

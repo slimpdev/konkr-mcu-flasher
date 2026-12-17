@@ -23,14 +23,20 @@ public class SessionTest {
         check(c.reusableDeviceCheck() && !c.blockers().isEmpty());
         c.backupVerified=true;
         check(c.blockers().isEmpty());
-        for (String required:new String[]{"root","helper","idle","platform","hardware","uart","uartBaseline","mobileValidated","powered"}) {
+        for (String required:new String[]{"root","helper","idle","platform","hardware","uart","uartBaseline","mobileValidated"}) {
             java.lang.reflect.Field field=Session.Checks.class.getField(required);
             field.setBoolean(c,false);
             check(!c.reusableDeviceCheck());
             field.setBoolean(c,true);
         }
-        c.battery=59;
-        check(!c.reusableDeviceCheck());
+        for(int level:new int[]{-1,0,59,101}) {
+            c.battery=level;
+            check(!c.batteryReady() && !c.reusableDeviceCheck() && !c.blockers().isEmpty());
+        }
+        for(int level:new int[]{60,76,100}) {
+            c.battery=level;
+            check(c.batteryReady() && c.reusableDeviceCheck() && c.blockers().isEmpty());
+        }
         c.battery=60;
         c.uartBaseline=false;
         check(c.blockers().stream().anyMatch(x->x.contains("GameWindow")));

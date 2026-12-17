@@ -8,7 +8,7 @@
 | Controller | Working 4001:0428 joystick on the reference platform | Input test required separately from image verification |
 | Root | Vendor xsu, uid 0, u:r:xsud:s0 | Verified from the APK on one Elite |
 | UART | Expected GameWindow owner before pause, free before open, exclusive during transfer | A baseline pass does not establish exclusive access |
-| Power | USB or AC, at least 60%, confirmed awake before authorization | USB and charge detected. Guard tested with mocks |
+| Power | At least 60% battery. USB or AC power is recommended and optional | Both targets require a verified CPU wake lock and an awake display policy before authorization |
 | Recovery | Separate verified original stock v8 backup | Stock restore tested on one working unit. Interrupted-write recovery is not guaranteed |
 | Prior session | Resolved ticket, no concurrent updater | Required |
 | Mobile bootloader sequence | Confirmed display off and free UART, then boot marker | Tested on one Elite |
@@ -32,9 +32,9 @@ The accepted image has 58,568 bytes and SHA-256 `fd48a4b0852e3f888874cf1acce4ca2
 ## Community alpha only
 
 1. Import the exact stock v8 file. The app verifies a protected backup outside app storage and creates it if missing. A completed stock trial can supply this copy. Keep a separate PC backup as well. **Back up original stock v8** exports a copy to a private location of your choice and checks it after saving.
-2. Connect external power, charge to at least 60% and make media audio audible. Import reuses a successful device check from this launch or runs it automatically. Power, the controller and firmware are checked again. Complete **Test controller** if prompted. Resolve any outstanding items before continuing. Use only a working controller with a known recovery path.
+2. Charge to at least 60% and make media audio audible. A charger is recommended. **External power · Optional** does not block preparation. Import reuses a successful device check from this launch or runs it automatically. Power, the controller and firmware are checked again. Complete **Test controller** if prompted. Resolve any outstanding items before continuing. Use only a working controller with a known recovery path.
 3. Choose **Install community firmware** for Alpha 6 or **Restore original firmware** for stock v8. Review the guide in the warning. Tap it to enlarge. **Decline** returns without preparing anything.
 4. **Prepare** repeats the full compatibility check before starting a single attempt. Wait for the screen-off prompt. Turn off the display and wait for the double beep. If it does not sound, stop. Do not try the shortcut.
 5. After the beep, hold Navigation above the left stick for two seconds. Press Power once, keep holding Navigation for three more seconds and release it. Do not repeat the sequence.
-6. Only after bootloader detection, review **Authorize physical write** and confirm the named target within 45 seconds. Keep the screen on and USB connected. Do not press Power during transfer.
+6. Only after bootloader detection, review **Authorize physical write** and confirm the named target within 45 seconds. Keep the screen on. If a charger is connected, leave it in place. Do not press Power during transfer.
 7. Only after **Transfer confirmed**, restart Android once and reopen Flasher. If prompted, open AYASettings and return without starting an update. Complete [the controller test](Calibration.md). For any other result, follow [Recovery](Recovery.md).

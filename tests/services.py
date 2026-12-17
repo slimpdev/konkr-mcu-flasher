@@ -251,6 +251,13 @@ echo RUNNING > state
 printf '%s\n' 'STOCK V8 SHA256 VERIFIED' 'READY STOCK V8 UART' 'WAIT_BOOT_MARKER' 'BOOT_MARKER VERIFIED' 'WAIT_ARM' > run.log
 power() { [ "$scenario" != power ]; }
 awake() { [ "$scenario" != asleep ]; }
+cpu_held() {
+    [ "$scenario" != missing_lock ] || return 1
+    if [ "$scenario" = lost_lock ]; then
+        [ ! -e checked ] || return 1
+        touch checked
+    fi
+}
 paused() { [ "$scenario" != restart ]; }
 owners_match() { [ "$1" = 46 ] && [ "$scenario" != competitor ]; }
 cut() {
@@ -268,7 +275,7 @@ authorize_trial() {
 trial_end=r"""
     esac
 }
-for scenario in competitor swapped restart power asleep prior missing; do
+for scenario in competitor swapped restart power asleep missing_lock lost_lock prior missing; do
     ino=1:42
     case "$scenario" in
       swapped) ino=1:43 ;;

@@ -88,7 +88,7 @@ public final class MainActivity extends Screen {
         bar.setMax(1010);
         session.addView(bar);
         authorize=action(session,"Authorize physical write",true,v->confirm("Write "+target()+" now?",
-            "The bootloader was detected. Release all buttons and keep external power connected. This can disable the controller. Authorization expires after 45 seconds.",
+            "The bootloader was detected. Release all buttons. Keep the screen on. This can disable the controller. Authorization expires after 45 seconds.",
             "Write "+target(),this::authorizeOnce));
         resumeVendor=action(session,"Open AYASettings",false,v->{
             if(!backend.active() || live==null || live.state!=VENDOR_RESTART_REQUIRED) return;
@@ -171,15 +171,15 @@ public final class MainActivity extends Screen {
                 if(live.calibrationAllowed()) message+="Check the controller before completing this session.";
                 else if(live.state==VENDOR_RESTART_REQUIRED) message+="Open AYASettings once, then return here. Do not start another update.";
                 else if(live.state==TRANSFER_CONFIRMED && backend.restarted())
-                    message+="Android restarted. Waiting for the built-in controller. Keep USB connected and do not retry.";
-                else if(live.state==TRANSFER_CONFIRMED) message+="Transfer confirmed without Flash readback. Keep USB connected. Restart Android once, then reopen Flasher to test the controller.";
+                    message+="Android restarted. Waiting for the built-in controller. Do not retry.";
+                else if(live.state==TRANSFER_CONFIRMED) message+="Transfer confirmed without Flash readback. Restart Android once, then reopen Flasher to test the controller.";
                 else if(live.state==PREPARING) message+="Keep the screen on. Preparing services. Do not press any shortcut.";
                 else if(live.state==WAIT_SCREEN) message+="Turn the screen off now. Wait for the double beep. No beep means stop.";
                 else if(live.state==UART_READY || live.state==WAITING_FOR_BOOTLOADER)
                     message+="Use Navigation only after the double beep. Never repeat the shortcut.";
                 else if(live.state==WAITING_FOR_WRITE_AUTHORIZATION)
-                    message+="Bootloader detected. Release all controls. Confirm within 45 seconds. Keep USB connected.";
-                else if(live.state==WRITING) message+="Keep USB connected and the screen on. Do not press Power or restart.";
+                    message+="Bootloader detected. Release all controls. Confirm within 45 seconds. Keep the screen on.";
+                else if(live.state==WRITING) message+="Keep the screen on. Leave any charger connected. Do not press Power or restart.";
                 else message+=Backend.WARNING;
             }
             progress.setText(instructions(message,message.lastIndexOf('\n')+1));
@@ -331,7 +331,7 @@ public final class MainActivity extends Screen {
             stretch(guide);
             steps.setPadding(0,0,dp(16),0);
         }
-        text(steps,"A failed write can disable the controller. Keep USB connected and media volume audible.",15,AMBER);
+        text(steps,"A failed write can disable the controller. A charger is recommended. Keep media volume audible.",15,AMBER);
         text(steps,"1   Turn off the screen only when prompted.",16,ACCENT).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
         text(steps,"2   Wait for the double beep. No beep means stop.",16,ACCENT).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
         text(steps,"3   Hold Navigation for 2 seconds. Press Power once. Keep holding Navigation for 3 more seconds, then release.",16,ACCENT).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
@@ -406,8 +406,8 @@ public final class MainActivity extends Screen {
     String dryMessage(String state) {
         switch(state) {
             case "RX_LISTENING": return "Receive only. Waiting for the controller. No write permission.";
-            case "RX_MARKER": return "Boot marker observed. No commands sent. Keep power connected and follow the agreed recovery plan.";
-            case "RX_INCONCLUSIVE": return "Receive test inconclusive. Keep power connected. Do not retry or reboot.";
+            case "RX_MARKER": return "Boot marker observed. No commands sent. Follow the agreed recovery plan.";
+            case "RX_INCONCLUSIVE": return "Receive test inconclusive. Leave any charger connected. Do not retry or reboot.";
             case "WAIT_SLEEP": return "Dry run only. Let the screen sleep for at least 8 seconds, then wake it normally. Do not use any controller shortcut.";
             case "WAIT_WAKE": return "Sleep observed. Waiting for normal wake.";
             case "DOZE_OBSERVED": return "Dozing and wake observed. Deep sleep was not verified. No UART access or bootloader entry.";
@@ -422,7 +422,7 @@ public final class MainActivity extends Screen {
             info("Screen-off dry run","Check compatibility first. The rehearsal requires verified APK root, helper access and no open session.");
             return;
         }
-        confirm("Start a screen-off dry run?","Keep external power connected with at least 60% charge. This checks only whether a detached observer survives sleep and wake. Do not hold any controller button or enter the bootloader.",
+        confirm("Start a screen-off dry run?","At least 60% battery is required. A charger is recommended. This checks only whether a detached observer survives sleep and wake. Do not hold any controller button or enter the bootloader.",
             "Start dry run",()->work(()->{
                 try { return dryMessage(backend.rehearsal(true)); }
                 catch(Exception e) { return "Dry run unavailable. Check root access, power and previous sessions."; }

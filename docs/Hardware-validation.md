@@ -72,6 +72,12 @@ The early post-reboot check inspected the previous stock directory. A trial-spec
 
 Both preparation dialogs and the enlarged Navigation and Power guide were checked on the Elite. Both attempts were declined before preparation. The combined APK has not performed another physical write. Automated cases cover missing AYASettings, wrong-target transcripts, lost closure responses, power and service failures, invalid backups and reused authorization.
 
+### Optional external power
+
+The battery threshold remains 60% even with USB or AC power. The worker acquires a timed kernel CPU wake lock before pausing services. This allows the deliberate display-off interval. It checks lock ownership before engine launch, the ready signal and authorization. The lock is released on pre-engine failure or child exit and expires after 40 minutes if the worker goes away. The window flag and Android's effective 40-minute screen timeout guard against idle screen-off after wake. The existing session cleanup restores the previous screen timeout and plugged-in setting. A manual press of Power can still turn the screen off.
+
+Mock checks cover both power sources, unknown or low charge, a shorter effective timeout, loss of the CPU lock between checks and both firmware targets. On one USB-powered Elite, isolated power checks verified acquisition, independent timed expiry with a two-second test lock, explicit release, the effective timeout and restoration of both settings. No UART access or bootloader entry was involved. Battery-only transfers remain untested.
+
 ## Public release gate
 
 Repeat the input check in Armada OS after this installation. The Android test does not establish a permanent fix for phantom input or recovery from a partial transfer. Keep the candidate private until release signing and approval. Never attach vendor images, device logs, signing material or trial builds.

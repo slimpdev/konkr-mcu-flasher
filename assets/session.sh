@@ -204,10 +204,24 @@ display_off() {
 }
 power() {
     battery=$(dumpsys battery) || return 1
-    echo "$battery" | grep -Eq '^[[:space:]]*(USB|AC) powered: true[[:space:]]*$' || return 1
+    # Charge is mandatory on every power source. Reject simulated battery data.
+    if echo "$battery" | grep -q 'UPDATES STOPPED'; then return 1; fi
     echo "$battery" | grep -Eq '^[[:space:]]*scale: 100[[:space:]]*$' || return 1
     level=$(echo "$battery" | sed -n 's/^[[:space:]]*level: \([0-9]*\)[[:space:]]*$/\1/p')
-    [ "$level" -ge 60 ] && [ "$level" -le 100 ]
+    [ -n "$level" ] && [ "$level" -ge 60 ] && [ "$level" -le 100 ]
+}
+# The detached worker owns a timed CPU lock, including the deliberate display-off
+# interval. The kernel timeout is in ns. No activity or USB connection is needed.
+cpu_held() {
+    holder=$(cat pid) && echo "$holder" | grep -Eq '^[1-9][0-9]*$' &&
+    grep -qw "konkr_mcu_$holder" /sys/power/wake_lock
+}
+hold_cpu() {
+    [ "$(cat pid)" = "$$" ] &&
+    echo "konkr_mcu_$$ 2400000000000" > /sys/power/wake_lock && cpu_held
+}
+release_cpu() {
+    echo "konkr_mcu_$$" > /sys/power/wake_unlock && ! cpu_held
 }
 screen_off() {
     # The closed RX trial used display OFF. Also reject unknown power states.
@@ -235,10 +249,11 @@ trial_session() {
 }
 awake() {
     [ "$(settings get global stay_on_while_plugged_in)" = 7 ] &&
-    [ "$(settings get system screen_off_timeout)" = 600000 ] || return 1
+    [ "$(settings get system screen_off_timeout)" = 2400000 ] || return 1
     info=$(dumpsys power) || return 1
     echo "$info" | grep -Eq '^[[:space:]]*mWakefulness=Awake[[:space:]]*$' &&
-    echo "$info" | grep -Eq '^[[:space:]]*mStayOn=true[[:space:]]*$'
+    echo "$info" | grep -Eq '^[[:space:]]*mUserInactiveOverrideFromWindowManager=false[[:space:]]*$' &&
+    echo "$info" | grep -Eq '^[[:space:]]*Screen off timeout: 2400000 ms[[:space:]]*$'
 }
 restore() {
     echo "$3" | grep -Eq '^(null|[0-9]+)$' || return 1
@@ -385,8 +400,10 @@ case "$verb" in
     # Only the pre-launch owner may roll back a partial settings change.
     trap abort_preparation EXIT
     settings put global stay_on_while_plugged_in 7
-    settings put system screen_off_timeout 600000
-    awake
+    # Cover 1,010 per-block I/O deadlines, the boot sequence and manual approval.
+    # Check Android's effective timeout as well as the requested setting.
+    settings put system screen_off_timeout 2400000
+    awake || { sleep 1; awake; }
     echo PREPARING > state
     trap - EXIT
     toybox setsid /system/bin/sh "$dir/worker.sh" worker "$token" "$target" </dev/null >worker.log 2>&1 &
@@ -421,7 +438,8 @@ case "$verb" in
     [ "$(cat state)" = PREPARING ] && mkdir started || exit 8
     echo "$$" > pid
     cut -d" " -f22 /proc/$$/stat > birth
-    trap abort_preparation EXIT
+    trap 'release_cpu || :; abort_preparation' EXIT
+    hold_cpu && awake || exit 10
     pause_services || exit 10
     echo WAIT_SCREEN > state
     attempts=30
@@ -446,15 +464,16 @@ case "$verb" in
     [ "$(stat -c %u:%a:%h engine)" = 0:700:1 ] &&
     [ "$(stat -c %u:%a:%h input.bin)" = 0:600:1 ] &&
     [ "$(stat -c %u:%a:%h worker.sh)" = 0:600:1 ] || exit 11
-    screen_off && quiet && power || exit 11
+    screen_off && quiet && power && cpu_held || exit 11
     cut -d. -f1 /proc/uptime > engine.start
-    trap - EXIT
+    trap 'release_cpu || :' EXIT
     echo RUNNING > state
     rc=0
     ./engine <input.bin >run.log 2>&1 &
     child=$!
     echo "$child" > engine.pid
     wait "$child" || rc=$?
+    if release_cpu; then trap - EXIT; else echo CPU_RELEASE_UNCONFIRMED >> services.log; fi
     echo "EXIT_CODE $rc" >> run.log
     echo "$rc" > exit_code
     if [ "$rc" = 0 ]; then
@@ -473,7 +492,7 @@ case "$verb" in
         [ "$(cut -d" " -f22 /proc/$(cat pid)/stat)" = "$(cat birth)" ] || exit 12
         if [ "$state" = RUNNING ] && [ -f engine.pid ] &&
            [ "$(tail -n 1 run.log)" = WAIT_BOOT_MARKER ] &&
-           screen_off && power && engine_owner && screen_off &&
+           screen_off && power && cpu_held && engine_owner && screen_off &&
            [ "$(tail -n 1 run.log)" = WAIT_BOOT_MARKER ]; then
             age=$(($(cut -d. -f1 /proc/uptime)-$(cat engine.start)))
             if [ "$age" -ge 0 ] && [ "$age" -le 12 ]; then state=UART_READY; fi
@@ -483,11 +502,11 @@ case "$verb" in
     esac
     if [ -f run.log ]; then cat run.log; fi ;;
   authorize)
-    trial_session && power && awake && engine_owner || exit 14
+    trial_session && power && awake && cpu_held && engine_owner || exit 14
     [ "$(cat state)" = RUNNING ] && [ ! -e arm ] || exit 15
     [ -s birth ] && [ "$(cut -d" " -f22 /proc/$(cat pid)/stat)" = "$(cat birth)" ] || exit 15
     [ "$(tail -n 1 run.log)" = WAIT_ARM ] && grep -qx 'BOOT_MARKER VERIFIED' run.log || exit 16
-    [ "$(wc -l < run.log | tr -d ' ')" = 5 ] && power && awake || exit 16
+    [ "$(wc -l < run.log | tr -d ' ')" = 5 ] && power && awake && cpu_held || exit 16
     mkdir authorization-used
     (set -C; : > arm)
     echo AUTHORIZED ;;

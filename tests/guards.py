@@ -9,12 +9,16 @@ set -eu
 level_input=60
 connected=true
 stay=7
-timeout=600000
+timeout=2400000
+effective=2400000
+override=false
+simulated=no
 isawake=Awake
 dumpsys() {
     case "$1" in
-      battery) printf 'USB powered: %s\nscale: 100\nlevel: %s\n' "$connected" "$level_input" ;;
-      power) printf 'mWakefulness=%s\nmStayOn=true\n' "$isawake" ;;
+      battery) if [ "$simulated" = yes ]; then echo 'UPDATES STOPPED'; fi
+               printf 'USB powered: %s\nscale: 100\nlevel: %s\n' "$connected" "$level_input" ;;
+      power) printf 'mWakefulness=%s\nmStayOn=%s\nmUserInactiveOverrideFromWindowManager=%s\nScreen off timeout: %s ms\n' "$isawake" "$connected" "$override" "$effective" ;;
     esac
 }
 settings() {
@@ -32,11 +36,20 @@ settings() {
 if hardware_ready; then exit 1; fi
 power
 awake
-level_input=59
-if power; then exit 2; fi
-level_input=100
-connected=false
-if power; then exit 3; fi
+for connected in true false; do
+    for level_input in 60 76 100; do power && awake || exit 2; done
+    for level_input in 0 59 101 unknown; do if power; then exit 3; fi; done
+done
+level_input=76
+simulated=yes
+if power; then exit 7; fi
+simulated=no
+effective=30000
+if awake; then exit 8; fi
+effective=2400000
+override=true
+if awake; then exit 9; fi
+override=false
 isawake=Asleep
 if awake; then exit 4; fi
 restore global stay_on_while_plugged_in null
@@ -45,12 +58,31 @@ restore system screen_off_timeout 45000
 if restore system screen_off_timeout unknown; then exit 6; fi
 [ "$timeout" = 45000 ]
 '''
-subprocess.run(["sh", "-c", script], check=True)
+subprocess.run(["sh", "-s"], input=script, text=True, check=True)
 print("PASS power, sleep, saved settings and hardware interlock")
 
 
-# Exercise the exact detached observer body with deterministic wakefulness and no device.
+# Run the worker's CPU lock functions on fake sysfs files only.
 import tempfile
+with tempfile.TemporaryDirectory() as temp:
+    cpu = guards[guards.index("cpu_held() {"):guards.index("screen_off() {")]
+    cpu = cpu.replace("/sys/power/wake_lock","held").replace("/sys/power/wake_unlock","released")
+    assert "/sys/" not in cpu
+    subprocess.run(["sh","-s"], input=cpu+r"""
+set -eu
+echo "$$" > pid
+hold_cpu
+[ "$(cat held)" = "konkr_mcu_$$ 2400000000000" ]
+echo "konkr_mcu_$$7" > held
+if cpu_held; then exit 10; fi
+: > held
+if cpu_held; then exit 11; fi
+release_cpu
+[ "$(cat released)" = "konkr_mcu_$$" ]
+""", text=True, cwd=temp, check=True)
+print("PASS timed CPU lock ownership, expiry detection and release")
+
+# Exercise the exact detached observer body with deterministic wakefulness and no device.
 observer = Path("assets/rehearsal.sh").read_text()
 for forbidden in ("/dev/tty", "input.bin", "engine", "settings put", "settings delete", "reboot", "authorize"):
     assert forbidden not in observer.split("  start)",1)[1]

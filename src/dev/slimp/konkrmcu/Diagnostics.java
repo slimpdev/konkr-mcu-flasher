@@ -6,7 +6,7 @@ import java.util.List;
 /** Only display evidence from a check that actually ran. Never grants write permission. */
 final class Diagnostics {
     enum Status {
-        PASS("Passed","✓"), FAIL("Failed","×"), UNKNOWN("Not checked","–"), ACTION("Action required","!");
+        OPTIONAL("Optional","i"), PASS("Passed","✓"), FAIL("Failed","×"), UNKNOWN("Not checked","–"), ACTION("Action required","!");
         final String label,mark;
         Status(String label,String mark) { this.label=label; this.mark=mark; }
     }
