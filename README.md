@@ -2,7 +2,9 @@
 
 **Pocket FIT Elite · Android app v0.1.0-alpha · Controller firmware v8.1 Alpha 6**
 
-Did your Pocket FIT Elite start registering random button presses on its own after you updated to MCU firmware v9? KONKR MCU Flasher targets a specific issue where moving the right stick registers as a right-trigger press even when you haven't touched the trigger. This community app lets you test for that symptom, prepare a two-byte controller firmware patch locally and install it from Android. It can also restore the exact original stock v8 on a working controller. The change runs inside the controller, so it can affect input in both Android and Armada OS.
+Did your Pocket FIT Elite start registering random button presses after you updated to MCU firmware v9? Or are you on v8 and seeing the right trigger (RT) activate when you move the right stick without touching the trigger? **v8.1 Alpha 6 can help with both.** It replaces v9 with firmware based on stock v8 and adds a two-byte patch that targets the false RT input on v8.
+
+KONKR MCU Flasher lets you test controller input and install Alpha 6 from Android. Whether your controller runs v8 or v9, import your own original KR02 B stock v8 file. The app builds Alpha 6 locally and can also restore unmodified stock v8 on a working controller. The firmware runs inside the controller, so it can affect input in both Android and Armada OS.
 
 [**Download the signed APK**](https://github.com/slimpdev/konkr-mcu-flasher/releases/download/v0.1.0-alpha/KONKR-MCU-Flasher-0.1.0-alpha.apk) · [Checksums and release notes](https://github.com/slimpdev/konkr-mcu-flasher/releases/tag/v0.1.0-alpha) · [Installation](docs/Installation.md) · [Recovery](docs/Recovery.md)
 
