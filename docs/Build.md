@@ -53,7 +53,7 @@ The build checks both helper digests and replays all transcripts offline. No pri
 
 ## Distribution
 
-The workflow uploads only the test APK and SHA256SUMS plus separate emulator screenshots. Each clean build creates a disposable test key. These APKs are unsuitable for public releases. Firmware v8.1 Alpha 6 is versioned independently. The first planned app tag is `v0.1.0-alpha`. Use a separate persistent release key held outside Git in a protected signing environment, verify its certificate, regenerate SHA256SUMS after signing and require explicit maintainer approval. No publishing job is configured.
+The workflow uploads only the test APK and SHA256SUMS plus separate emulator screenshots. Each clean build creates a disposable test key. These APKs are unsuitable for public releases. Firmware v8.1 Alpha 6 is versioned independently. The first public app tag is `v0.1.0-alpha`. Use a separate persistent release key held outside Git in a protected signing environment, verify its certificate, regenerate SHA256SUMS after signing and require explicit maintainer approval. No publishing job is configured.
 
 ## Diagnostics
 

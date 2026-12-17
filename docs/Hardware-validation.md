@@ -1,6 +1,6 @@
 # Hardware acceptance and release gates
 
-The default diagnostic app and root worker block physical updates. The local community candidate supports both targets on the tested platform.
+The default diagnostic app and root worker block physical updates. The signed community release supports both targets on the tested platform.
 
 ## Reference check on 2026-12-13
 
@@ -54,7 +54,7 @@ A separate private build of the same application packaged only the receive helpe
 
 ## Controlled stock v8 trial
 
-The standard and CI packages still block both targets. A private stock-only build uses the SHA-256 of the completed receive log, a matching closed root ticket and an independent verified stock file. Preparation consumes one attempt. Reinstalling the app cannot reset that root record. The trial is supervised and has no automatic retry.
+Diagnostic and CI packages block both targets. A private stock-only build uses the SHA-256 of the completed receive log, a matching closed root ticket and an independent verified stock file. Preparation consumes one attempt. Reinstalling the app cannot reset that root record. The trial is supervised and has no automatic retry.
 
 The trial follows the rehearsed physical display OFF check for at least five seconds with power and UART owner checks. Android must report Asleep or Dozing. The receive capture did not establish which state occurred. Dozing by itself is insufficient. A double beep requires a fresh ready transcript and the intended engine as sole sampled port owner. Before accepting a second manual confirmation, the app verifies the bootloader marker, original session, awake power guard and paused services. The worker verifies the UART owner by PID, parent and executable identity. Sampling cannot eliminate every race.
 
@@ -78,6 +78,6 @@ The battery threshold remains 60% even with USB or AC power. The worker acquires
 
 Mock checks cover both power sources, unknown or low charge, a shorter effective timeout, loss of the CPU lock between checks and both firmware targets. On one USB-powered Elite, isolated power checks verified acquisition, independent timed expiry with a two-second test lock, explicit release, the effective timeout and restoration of both settings. No UART access or bootloader entry was involved. Battery-only transfers remain untested.
 
-## Public release gate
+## Public alpha scope
 
-Repeat the input check in Armada OS after this installation. The Android test does not establish a permanent fix for phantom input or recovery from a partial transfer. Keep the candidate private until release signing and approval. Never attach vendor images, device logs, signing material or trial builds.
+The owner reported normal gameplay on Android and Armada OS after installing Alpha 6 on this Elite. The app runs on Android. The Armada OS result is a gameplay observation with the same controller firmware. There was no instrumented Armada OS capture. Results on one unit cannot establish a permanent fix or guarantee recovery after a partial transfer. The signed release contains the same 15 application entries as the tested combined APK. Never share original images, private logs, signing material or trial builds.

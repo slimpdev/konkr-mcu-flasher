@@ -1,8 +1,8 @@
 # FAQ
 
-**Will this test APK fix my RT today?**
+**Will this fix every unexpected RT press?**
 
-The diagnostic APK tests input and prepares files only. The local community candidate supports both targets. The owner completed both transfers using supervised builds on one Elite. The patch cannot guarantee a fix for every cause of false RT input.
+The diagnostic APK tests input and prepares files only. The signed community release supports both targets. The owner completed both transfers using supervised builds on one Elite. The patch cannot guarantee a fix for every cause of false RT input.
 
 **Can I run on battery power?**
 

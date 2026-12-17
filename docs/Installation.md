@@ -17,9 +17,13 @@ KR02 AB, non-Elite Pocket FIT, other AYANEO devices and unknown variants are exc
 
 ## Local installation
 
-1. Obtain the APK and SHA256SUMS from the same **MCU Android** test run. Compare the SHA-256 before installation. Test keys differ between independent builds. Back up stock and diagnostics before changing builds. Never uninstall or clear data with an unresolved session.
+1. Download the signed APK and SHA256SUMS from the [v0.1.0-alpha release](https://github.com/slimpdev/konkr-mcu-flasher/releases/tag/v0.1.0-alpha). Compare the APK SHA-256 before installation. GitHub Actions artifacts are diagnostic builds. They cannot perform updates. If switching from a test build, export the original and your diagnostics first. Android may require uninstalling a differently signed build, which erases its local data. Never uninstall or clear data with an unresolved session.
 2. Open the APK from Files. If Android asks, allow installation for this file source and revoke that allowance afterwards. The app uses a separate package, dev.slimp.konkrmcu. No PC or ADB is required to use it.
 3. Complete **Test controller**. You can run **Check compatibility** before importing or let the app run it after import. Review any reported failures. If xsu is unavailable, stop there. Do not modify the OS or install a root framework.
+
+### Verify the release
+
+For this release, compare the APK SHA-256 with `9f3058d8d83d34590d2c3f3e3fb0df74f3cfd6d8225169067a1bbae0d415f354`. With Android SDK Build Tools you can also run `apksigner verify --verbose --print-certs KONKR-MCU-Flasher-0.1.0-alpha.apk`. The release signing certificate SHA-256 is `e341d72a2799d435ebe6582ba7322ebe4458a1fa5b48e4264898b27ee69fe36f`. The certificate identifies the signer across updates. The APK digest changes with each build.
 
 ## Obtaining the original
 

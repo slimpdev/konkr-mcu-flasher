@@ -1,4 +1,6 @@
-# Transport review and proposed receive-only rehearsal
+# Historical transport review and proposed receive-only rehearsal
+
+For the subsequent physical trials and current power rules see [Hardware validation](Hardware-validation.md).
 
 Reference baseline ff27356, Pocket FIT Elite on Android 16, 01.00_20260409_private_user. All observations refer to one unit. No vendor broadcast was sent. No vendor service was stopped. No physical UART open, bootloader entry, MCU transfer or calibration reset was part of this review.
 
