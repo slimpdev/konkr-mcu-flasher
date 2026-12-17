@@ -1,8 +1,6 @@
 # KONKR MCU Flasher v0.1.0-alpha
 
-**Did your Pocket FIT Elite start registering random button presses on its own after you updated to MCU firmware v9?**
-
-This release targets one specific symptom. Moving the right stick can register as a right-trigger press even when you haven't touched the trigger.
+Did your Pocket FIT Elite start registering random button presses on its own after you updated to MCU firmware v9? KONKR MCU Flasher targets a specific issue where moving the right stick registers as a right-trigger press even when you haven't touched the trigger.
 
 **First public Android release for the KONKR Pocket FIT Elite.** It tests controller input, builds firmware **v8.1 Alpha 6** locally from your original KR02 B stock v8 file and can install Alpha 6 or restore the verified original.
 
