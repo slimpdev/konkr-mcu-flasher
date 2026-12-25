@@ -82,12 +82,16 @@ final class Backend {
     }
 
     private static String exec(String... args) throws Exception {
+        return execWithTimeout(15,args);
+    }
+
+    private static String execWithTimeout(int seconds,String... args) throws Exception {
         java.lang.Process p=new ProcessBuilder(args).redirectErrorStream(true).start();
         FutureTask<byte[]> output=new FutureTask<>(()->read(p.getInputStream(),256*1024));
         p.getOutputStream().close();
         new Thread(output).start();
         try {
-            if(!p.waitFor(15,TimeUnit.SECONDS) || p.exitValue()!=0) throw new IOException();
+            if(!p.waitFor(seconds,TimeUnit.SECONDS) || p.exitValue()!=0) throw new IOException();
             byte[] bytes=output.get(2,TimeUnit.SECONDS);
             return new String(bytes,StandardCharsets.UTF_8);
         } finally { p.destroyForcibly(); }
@@ -104,7 +108,7 @@ final class Backend {
 
     private String command(String verb,String key,boolean restore) throws Exception {
         if(!platform() || !key.matches("[0-9a-f]{32}") ||
-            !verb.matches("probe|prepare|status|authorize|complete|archive|start|screen|fixture|backup")) throw new IOException();
+            !verb.matches("probe|prepare|status|cancel|authorize|complete|archive|start|screen|fixture|backup")) throw new IOException();
         String apk=app.getApplicationInfo().sourceDir;
         if(!apk.matches("/data/app/[A-Za-z0-9_~+=./-]+/base\\.apk") || apk.contains("..")) throw new IOException();
         boolean screen=verb.equals("start") || verb.equals("screen");
@@ -150,7 +154,7 @@ final class Backend {
                 (verb.equals("screen")?"status":verb)+" "+key+" "+target+" "+elf+extra+
                 "; ); rc=$?; echo END_"+nonce+"=$rc";
             if(cmd.length()>1200) throw new IOException();
-            String out=exec(XSU,"/system/bin/sh","-c","'"+cmd+"'").replace("\r","");
+            String out=execWithTimeout(verb.equals("cancel")?60:15,XSU,"/system/bin/sh","-c","'"+cmd+"'").replace("\r","");
             String payload=ExitFrame.unwrap(out,nonce);
             return screen || fixture ? payload.trim() : payload;
         } finally {
@@ -264,7 +268,7 @@ final class Backend {
         d.add("External power",connected?PASS:OPTIONAL,connected?"USB or AC power detected.":"A charger is recommended but not required.");
         d.add("Battery",Diagnostics.action(c.battery>=0 && c.battery<=100,c.batteryReady()),
             (c.battery>=0?c.battery+"% · ":"")+"60% minimum");
-        d.add("Controller",Diagnostics.action(true,c.input),c.input?"Manual test confirmed.":pad()==null?"No matching controller connected.":"Complete the controller test.");
+        d.add("Controller",c.hardware && !c.input?Diagnostics.Status.OPTIONAL:Diagnostics.action(true,c.input),c.input?"Manual test confirmed.":pad()==null?"No matching controller connected.":"Optional before flashing. Required after flashing.");
         d.add("Screen-off procedure",Diagnostics.observed(c.mobileValidated,c.mobileValidated),
             c.mobileValidated?communityBuild()?"Validated on one reference Elite. Display, power and UART are rechecked during preparation.":"Boot marker and unchanged TX counter verified in the prior rehearsal.":"A screen check alone cannot validate entry.");
         probeFlags=c.reusableDeviceCheck()?flags:Collections.emptyList();
@@ -337,12 +341,19 @@ final class Backend {
     boolean restore() { return ticket.getBoolean("restore",false); }
     int boot() { return Settings.Global.getInt(app.getContentResolver(),Settings.Global.BOOT_COUNT,-1); }
 
-    void prepare(boolean restore) throws Exception {
+    String prepare(boolean restore) throws Exception {
         if(!permits(restore) || active() || dryActive() || !check().blockers().isEmpty() || boot()<0) throw new IOException();
         String key=id();
         if(!ticket.edit().putString("id",key).putBoolean("restore",restore).putInt("boot",boot())
             .putBoolean("rangeChecked",false).putBoolean("submitted",false).commit()) throw new IOException();
-        if(!command("prepare",key,restore).trim().equals("STARTED")) throw new IOException();
+        String result=command("prepare",key,restore).trim();
+        if(result.equals("PREFLIGHT_REJECTED")) {
+            if(!ticket.edit().remove("id").commit()) throw new IOException();
+            check();
+            return "Preparation stopped before startup. Check the battery, controller and AYANEO services, then run Check compatibility.";
+        }
+        if(!result.equals("STARTED")) throw new IOException();
+        return "Preparation requested.";
     }
 
     private String current(String verb) throws Exception {
@@ -354,12 +365,18 @@ final class Backend {
         return start>=0 && boot()>start;
     }
 
+    String closeFailed() throws Exception {
+        if(!active() || status().state!=Session.State.SAFE_TO_CLOSE ||
+            !current("cancel").trim().equals("CLOSED_NO_WRITE")) throw new IOException();
+        return "Settings and services restored. Verifying closure.";
+    }
+
     Session status() throws Exception {
         String[] parts=current("status").split("\n",2);
         if(parts.length!=2) throw new IOException();
         Session result=Session.read(parts[0],parts[1],restore(),restarted(),pad()!=null);
         if(result.state==Session.State.FAILED) {
-            if(ticket.getBoolean("submitted",false) || !ticket.edit().remove("id")
+            if((!parts[0].equals("CLOSED_NO_WRITE") && ticket.getBoolean("submitted",false)) || !ticket.edit().remove("id")
                 .putBoolean("rangeChecked",false).commit()) throw new IOException();
             checks=new Session.Checks();
             diagnostics=new Diagnostics();

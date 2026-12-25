@@ -74,7 +74,7 @@ for _ in range(120):
 else:
     raise AssertionError("Russian system locale unavailable")
 print("System configuration",shell("am","get-config").splitlines()[0])
-adb("install", "-r", out/"KONKR-MCU-Flasher-0.1.0-alpha.apk")
+adb("install", "-r", out/"KONKR-MCU-Flasher-0.1.1-alpha.apk")
 shell("wm","size","1080x1920")
 shell("wm","density","270")
 shell("settings", "put", "system", "accelerometer_rotation", "0")

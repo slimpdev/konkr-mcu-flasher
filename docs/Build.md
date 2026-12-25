@@ -21,7 +21,7 @@ python tests/pty_host.py --stock
 (cd build && sha256sum -c SHA256SUMS)
 ```
 
-On Windows use PowerShell `Get-FileHash build/KONKR-MCU-Flasher-0.1.0-alpha.apk` and compare against build/SHA256SUMS. The build invokes apksigner verify and inspects the final ZIP allowlist, image size and vector signature. It checks each packaged helper against the compiled ELF. No image is needed by CI. The PTY fixture substitutes a synthetic digest in temporary test source only. The ARM64 emulator intercepts syscalls and checks malformed inputs against the actual binaries.
+On Windows use PowerShell `Get-FileHash build/KONKR-MCU-Flasher-0.1.1-alpha.apk` and compare against build/SHA256SUMS. The build invokes apksigner verify and inspects the final ZIP allowlist, image size and vector signature. It checks each packaged helper against the compiled ELF. No image is needed by CI. The PTY fixture substitutes a synthetic digest in temporary test source only. The ARM64 emulator intercepts syscalls and checks malformed inputs against the actual binaries.
 
 ## Private regression run
 

@@ -8,7 +8,7 @@ public final class Session {
     public enum State {
         IDLE, COMPATIBILITY_CHECK, IMAGE_VERIFIED, PREPARING, WAIT_SCREEN, UART_READY, WAITING_FOR_BOOTLOADER,
         WAITING_FOR_WRITE_AUTHORIZATION, WRITING, TRANSFER_CONFIRMED,
-        VENDOR_RESTART_REQUIRED, CONTROLLER_CHECK_REQUIRED, COMPLETED, FAILED, RECOVERY_REQUIRED
+        VENDOR_RESTART_REQUIRED, CONTROLLER_CHECK_REQUIRED, COMPLETED, SAFE_TO_CLOSE, FAILED, RECOVERY_REQUIRED
     }
 
     public static final class Checks {
@@ -29,17 +29,16 @@ public final class Session {
         public List<String> blockers() {
             List<String> why = new ArrayList<>();
             if (!platform) why.add("Expected Pocket FIT Elite, SM8750P, sun, arm64 and the tested Android build.");
-            if (!root) why.add("APK root and SELinux context unconfirmed.");
-            if (!helper) why.add("Helper execution or journal access unconfirmed.");
-            if (!hardware) why.add("Reference Elite controller not detected.");
-            if (!uart) why.add("UART unavailable or unconfirmed.");
-            else if (!uartBaseline) why.add("Expected GameWindow UART ownership and service baseline unconfirmed.");
-            if (!input) why.add("Controller operation unconfirmed.");
-            if (!backupVerified) why.add("Independent stock backup unconfirmed.");
-            if (!idle) why.add("Prior session unresolved or unknown.");
+            if (!root) why.add("Verify vendor xsu access and run Check compatibility.");
+            if (!helper) why.add("Check helper and journal access in View check results.");
+            if (!hardware) why.add("Reconnect the Elite controller and check compatibility.");
+            if (!uart) why.add("UART unavailable. Close other updaters and recheck.");
+            else if (!uartBaseline) why.add("Open AYASettings and recheck GameWindow UART ownership.");
+            if (!backupVerified) why.add("Use Back up original stock v8 to verify a separate copy.");
+            if (!idle) why.add("Session not confirmed idle. Review Recovery guide.");
             if (!batteryReady()) why.add("A verified battery level of at least 60% is required.");
             if (!image) why.add("Import exact stock v8.");
-            if (!mobileValidated) why.add("Screen-off procedure pending hardware validation.");
+            if (!mobileValidated) why.add("Mobile validation unavailable. Check the build and compatibility results.");
             return why;
         }
     }
@@ -54,8 +53,9 @@ public final class Session {
         boolean partial = running && !log.endsWith("\n");
         TransferReport report = TransferReport.parse(partial ? log.substring(0,log.lastIndexOf('\n')+1) : log,stock);
         State s = State.RECOVERY_REQUIRED;
+        if (status.equals("SAFE_TO_CLOSE")) return new Session(State.SAFE_TO_CLOSE,0);
         if (!report.invalid) {
-            if (status.equals("CANCELLED_BEFORE_ENGINE") && log.isEmpty()) {
+            if ((status.equals("CANCELLED_BEFORE_ENGINE") || status.equals("CLOSED_NO_WRITE")) && log.isEmpty()) {
                 s=State.FAILED;
             } else if (status.equals("PREPARING") && log.isEmpty()) {
                 s = State.PREPARING;

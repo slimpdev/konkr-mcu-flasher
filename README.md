@@ -1,12 +1,12 @@
 # KONKR MCU Flasher
 
-**Pocket FIT Elite · Android app v0.1.0-alpha · Controller firmware v8.1 Alpha 6**
+**Pocket FIT Elite · Android app v0.1.1-alpha · Controller firmware v8.1 Alpha 6**
 
 Did your Pocket FIT Elite start registering random button presses after you updated to MCU firmware v9? Or are you on v8 and seeing the right trigger (RT) activate when you move the right stick without touching the trigger? **v8.1 Alpha 6 can help with both.** It replaces v9 with firmware based on stock v8 and adds a two-byte patch that targets the false RT input on v8.
 
 KONKR MCU Flasher lets you test controller input and install Alpha 6 from Android. Whether your controller runs v8 or v9, import your own original KR02 B stock v8 file. The app builds Alpha 6 locally and can also restore unmodified stock v8 on a working controller. The firmware runs inside the controller, so it can affect input in both Android and Armada OS.
 
-[**Download the signed APK**](https://github.com/slimpdev/konkr-mcu-flasher/releases/download/v0.1.0-alpha/KONKR-MCU-Flasher-0.1.0-alpha.apk) · [Checksums and release notes](https://github.com/slimpdev/konkr-mcu-flasher/releases/tag/v0.1.0-alpha) · [Installation](docs/Installation.md) · [Recovery](docs/Recovery.md)
+[**Download the signed APK**](https://github.com/slimpdev/konkr-mcu-flasher/releases/download/v0.1.1-alpha/KONKR-MCU-Flasher-0.1.1-alpha.apk) · [Checksums and release notes](https://github.com/slimpdev/konkr-mcu-flasher/releases/tag/v0.1.1-alpha) · [Installation](docs/Installation.md) · [Recovery](docs/Recovery.md)
 
 > [!WARNING]
 > **Experimental firmware for one tested Pocket FIT Elite configuration.** A failed write can disable the controller. If your controls work normally, there is no need to flash. Read the recovery guide first. Never retry an interrupted write automatically.
@@ -22,11 +22,11 @@ KONKR MCU Flasher lets you test controller input and install Alpha 6 from Androi
 - **Power** — at least 60% battery. A charger is recommended. The mobile transfer trials used external power. Battery-only flashing remains unverified.
 - **Backups** — keep the original file on a separate device. Import verifies a protected stock copy or creates one. The app cannot read back the MCU or determine its installed version from the file.
 
-Use **Test controller** first. Circle the right stick with both triggers released and watch the RT peak. Then test real LT and RT travel, both sticks and the buttons. Follow the [full input check](docs/Calibration.md).
+**Test controller** is optional before flashing. Circle the right stick with both triggers released and watch the RT peak. Then test real LT and RT travel, both sticks and the buttons. Follow the [full input check](docs/Calibration.md).
 
 Import the original file. The app reuses a successful device check from this launch or runs it automatically. **Ready** enables preparation. Each operation requires a fresh check and two manual confirmations. Follow the [step-by-step guide](docs/Installation.md) and wait for the app's cues. Do not try the firmware-mode shortcut on its own.
 
-After a confirmed transfer, follow the restart prompt, reopen Flasher and repeat the controller test. Reset calibration only if needed. If the result is uncertain, preserve the session and follow [Recovery](docs/Recovery.md).
+After a confirmed transfer, follow the restart prompt, reopen Flasher and complete the required controller test. Reset calibration only if needed. If the result is uncertain, preserve the session and follow [Recovery](docs/Recovery.md).
 
 ## How we got here
 

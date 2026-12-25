@@ -44,7 +44,7 @@ public class SessionTest {
         check(c.blockers().isEmpty());
         for (java.lang.reflect.Field f: c.getClass().getFields()) if (f.getType()==boolean.class) {
             f.setBoolean(c,false);
-            check(!c.blockers().isEmpty());
+            check(c.blockers().isEmpty()==f.getName().equals("input"));
             f.setBoolean(c,true);
         }
         c.battery=59;
@@ -54,6 +54,9 @@ public class SessionTest {
         check(!c.blockers().isEmpty());
         for (boolean restore : new boolean[]{true,false}) {
             check(Session.read("PREPARING","",restore,false,false).state==PREPARING);
+            check(Session.read("SAFE_TO_CLOSE","ERROR OPEN\n",restore,false,false).state==SAFE_TO_CLOSE);
+            check(Session.read("CLOSED_NO_WRITE","",restore,false,false).state==FAILED);
+            check(Session.read("CLOSED_NO_WRITE","TX_BLOCK 0\n",restore,false,false).state==RECOVERY_REQUIRED);
             check(Session.read("CANCELLED_BEFORE_ENGINE","",restore,false,false).state==FAILED);
             check(Session.read("CANCELLED_BEFORE_ENGINE","WAIT_ARM\n",restore,false,false).state==RECOVERY_REQUIRED);
             check(Session.read("PREPARE_FAILED","",restore,false,false).state==RECOVERY_REQUIRED);

@@ -386,3 +386,65 @@ abort_preparation
 with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([bash,"-s"],cwd=tmp,text=True,check=True,input=trial_guards+abort_mock)
 print("PASS only a proven pre-engine abort with restored settings can archive a cancellation")
+
+# Execute the production close predicate and cleanup with synthetic files only.
+failed_mock=r"""
+set -eu
+base=$PWD
+community=enabled
+token=sample
+mkdir active
+echo "$token $target" > active/ticket
+cp active/ticket operation
+echo 0 > stay
+echo 60000 > timeout
+echo PREPARE_FAILED > state
+before_write
+echo FINISHED > state
+echo 99999990 > pid
+echo 99999991 > engine.pid
+echo 42 > engine.start
+echo 10 > exit_code
+printf '%s\n' "$label SHA256 VERIFIED" "READY $label UART" WAIT_BOOT_MARKER > head
+printf '%s\n' 'BLOCKS_SENT 0' 'ACKS_VERIFIED 0' 'QUIT_SENT 0' 'STARTUP_MARKER 0' > tail
+{ cat head tail; echo 'ENGINE_CODE 10'; echo 'EXIT_CODE 10'; } > run.log
+before_write
+reject() { if before_write; then exit 93; fi; }
+echo 'FIRST_WRITE_ATTEMPT' >> run.log
+reject
+cat head > run.log
+reject
+echo 11 > exit_code
+{ cat head; echo FIRST_WRITE_ATTEMPT; cat tail; echo 'ENGINE_CODE 11'; echo 'EXIT_CODE 11'; } > run.log
+reject
+echo 3 > exit_code
+printf '%s\n' "$label SHA256 VERIFIED" "ERROR OPEN" "EXIT_CODE 3" > run.log
+before_write
+echo 18 > exit_code
+{ cat head; echo 'BOOT_MARKER VERIFIED'; echo WAIT_ARM; } > waitlog
+{ cat waitlog; echo ARM_TIMEOUT_OR_UNEXPECTED_RX; cat tail; echo 'ENGINE_CODE 18'; echo 'EXIT_CODE 18'; } > run.log
+before_write
+mkdir authorization-used
+touch arm
+reject
+echo 17 > exit_code
+{ cat waitlog; echo ARM_CONFIRMED; echo 'PREWRITE_COUNTDOWN 4'; cat tail; echo 'ENGINE_CODE 17'; echo 'EXIT_CODE 17'; } > run.log
+before_write
+uart_free() { [ "$sample" != uart ]; }
+window_ready() { return 1; }
+cpu_held() { return 1; }
+restore() { [ "$sample" != power ]; }
+finish_services() { [ "$sample" != services ]; }
+for sample in uart power services; do
+    if (close_failed); then exit 94; fi
+    [ -f active/ticket ]
+done
+sample=ok
+(close_failed)
+[ -f failed/ticket ] && [ ! -e active ] && [ -s run.log ] || exit 95
+"""
+for target,label in [('stock','STOCK V8'),('alpha6','ALPHA 6')]:
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([bash,"-s"],cwd=tmp,text=True,check=True,
+                       input=trial_guards+f"target={target}\nlabel='{label}'\n"+failed_mock)
+print("PASS both targets, failed preparation, timeouts, partial first write, cleanup failures and archive")

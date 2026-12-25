@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.1-alpha
+
+- **Close failed session** restores AYANEO services and power settings after a verified failure before writing. Interrupted writes and uncertain results stay locked with their logs.
+- The manual controller test is optional before flashing and required after a confirmed transfer. Controller detection and both manual confirmations remain mandatory.
+- A disabled **Install community firmware** button now explains what needs attention.
+- **IMPORTANT: Physically press the Power button. Do not wake the screen using the fingerprint sensor.**
+
 ## v0.1.0-alpha · 2026-12-17
 
 - Made charging optional for both firmware targets and the screen-off dry run. The 60% minimum still applies. The worker now verifies a timed CPU wake lock and the effective Android screen timeout.

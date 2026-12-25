@@ -16,7 +16,7 @@ BT = Path(os.environ.get("MCU_BUILD_TOOLS", SDK / "build-tools/35.0.0"))
 JAR = SDK / "platforms/android-35/android.jar"
 OUT = Path("build")
 SRC = Path("src/dev/slimp/konkrmcu")
-APK = OUT / "KONKR-MCU-Flasher-0.1.0-alpha.apk"
+APK = OUT / "KONKR-MCU-Flasher-0.1.1-alpha.apk"
 
 
 def run(*args):

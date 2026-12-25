@@ -275,6 +275,83 @@ abort_preparation() {
     [ "$failed" = 0 ] && [ ! -e resume-pending ] || return 1
     mv "$base/active" cancelled
 }
+# Match the entire native transcript, including the final newline. Zero ACKs
+# alone cannot exclude a partial first write.
+expected_failure() {
+    case "$target" in stock) label='STOCK V8';; alpha6) label='ALPHA 6';; *) return 1;; esac
+    if [ "$rc" = 2 ]; then
+        echo "ERROR $label SHA256"
+    else
+        echo "$label SHA256 VERIFIED"
+        if [ "$rc" = 3 ]; then
+            echo "$failure"
+        else
+            echo "READY $label UART"
+            echo WAIT_BOOT_MARKER
+            if [ "$rc" != 10 ]; then
+                echo 'BOOT_MARKER VERIFIED'
+                echo WAIT_ARM
+                if [ "$rc" = 18 ]; then
+                    echo ARM_TIMEOUT_OR_UNEXPECTED_RX
+                else
+                    echo ARM_CONFIRMED
+                    for n in 4 3 2 1; do
+                        echo "PREWRITE_COUNTDOWN $n"
+                        if [ "$n" = "$last" ]; then break; fi
+                    done
+                fi
+            fi
+            printf '%s\n' 'BLOCKS_SENT 0' 'ACKS_VERIFIED 0' 'QUIT_SENT 0' 'STARTUP_MARKER 0' "ENGINE_CODE $rc"
+        fi
+    fi
+    echo "EXIT_CODE $rc"
+}
+before_write() {
+    [ "$community" = enabled ] && [ "$(cat operation)" = "$token $target" ] || return 1
+    if [ -e pid ]; then
+        holder=$(cat pid) && echo "$holder" | grep -Eq '^[1-9][0-9]*$' &&
+        [ ! -e "/proc/$holder" ] || return 1
+    fi
+    case "$(cat state)" in
+        PREPARE_FAILED)
+            [ ! -e engine.start ] && [ ! -e engine.pid ] && [ ! -e run.log ] &&
+            [ ! -e authorization-used ] && [ ! -e arm ] && [ ! -e exit_code ]
+            return $? ;;
+        FINISHED) ;;
+        *) return 1 ;;
+    esac
+    [ -s pid ] && [ -s engine.start ] && child=$(cat engine.pid) &&
+    echo "$child" | grep -Eq '^[1-9][0-9]*$' && [ ! -e "/proc/$child" ] || return 1
+    rc=$(cat exit_code) || return 1
+    case "$rc" in
+        2|3|10|18) [ ! -e arm ] && [ ! -e authorization-used ] || return 1 ;;
+        17) [ -f arm ] && [ -d authorization-used ] || return 1 ;;
+        *) return 1 ;;
+    esac
+    failure= last=
+    case "$rc" in
+        3) failure=$(sed -n '2p' run.log)
+           case "$failure" in 'ERROR OPEN'|'ERROR TERMIOS'|'ERROR EXCLUSIVE'|'ERROR EXCLUSIVE VERIFY') ;; *) return 1;; esac ;;
+        17) last=$(grep '^PREWRITE_COUNTDOWN ' run.log | tail -1 | cut -d' ' -f2)
+            case "$last" in 1|2|3|4) ;; *) return 1;; esac ;;
+    esac
+    actual=$(sha256sum <run.log) && expected=$(expected_failure | sha256sum) &&
+    [ -n "$actual" ] && [ "$actual" = "$expected" ]
+}
+close_failed() {
+    mkdir closing || return 1
+    trap 'rmdir closing' EXIT
+    [ "$(cat "$base/active/ticket")" = "$token $target" ] && [ ! -e failed ] &&
+    before_write && { uart_free || window_ready; } || return 1
+    if [ -f pid ] && cpu_held; then
+        echo "konkr_mcu_$holder" > /sys/power/wake_unlock && ! cpu_held || return 1
+    fi
+    restore global stay_on_while_plugged_in "$(cat stay)" &&
+    restore system screen_off_timeout "$(cat timeout)" &&
+    finish_services && [ ! -e resume-pending ] &&
+    [ "$(cat "$base/active/ticket")" = "$token $target" ] &&
+    mv "$base/active" failed
+}
 if [ ! -e "$base" ]; then mkdir -m 700 "$base"; fi
 [ ! -L "$base" ] && [ "$(stat -c '%u:%a' "$base")" = 0:700 ] || exit 5
 
@@ -366,7 +443,7 @@ case "$verb" in
     rmdir "$dir"
     exit 0 ;;
   prepare)
-    hardware_ready && power && baseline || exit 6
+    hardware_ready && power && baseline || { echo PREFLIGHT_REJECTED; exit 0; }
     [ "$community" = enabled ] || [ ! -e "$base/$target-trial-used" ] || exit 6
     case "$target:$5" in
       stock:fbb976de780654810c167a7273e71e92022c10db007acf129d82a4ab5583d7d2|alpha6:93338c0d8b61c6932d6a2e61dab86da10460e2919c71a1498e799170c913dfd0) ;;
@@ -377,6 +454,8 @@ case "$verb" in
     printf '%s %s\n' "$token" "$target" > "$base/active/ticket"
     mkdir "$dir"
     cd "$dir"
+    # No settings changed and no worker launched during staging.
+    trap 'echo PREPARE_FAILED > state && mv "$base/active" cancelled' EXIT
     cat "$4/helper" > engine
     cat "$4/data" > input.bin
     cat "$4/task" > worker.sh
@@ -417,6 +496,11 @@ case "$verb" in
 esac
 [ ! -L "$dir" ] && [ "$(stat -c %u:%a "$dir")" = 0:700 ] || exit 7
 cd "$dir"
+if [ "$verb" = status ] && [ ! -e "$base/active" ] && [ -f failed/ticket ] &&
+   [ "$(cat failed/ticket)" = "$token $target" ] && [ ! -e resume-pending ] && before_write; then
+    echo CLOSED_NO_WRITE
+    exit 0
+fi
 if [ "$verb" = status ] && [ ! -e "$base/active" ] && [ -f cancelled/ticket ] &&
    [ "$(cat cancelled/ticket)" = "$token $target" ] && [ "$(cat state)" = PREPARE_FAILED ] &&
    [ ! -e resume-pending ] && [ ! -e authorization-used ] && [ ! -e arm ] &&
@@ -433,6 +517,9 @@ if [ "$verb" = status ] && [ ! -e "$base/active" ] &&
 fi
 [ "$(cat "$base/active/ticket")" = "$token $target" ] || exit 7
 case "$verb" in
+  cancel)
+    close_failed || exit 19
+    echo CLOSED_NO_WRITE ;;
   worker)
     trap '' HUP
     [ "$(cat state)" = PREPARING ] && mkdir started || exit 8
@@ -483,6 +570,11 @@ case "$verb" in
     mv next state ;;
   status)
     state=$(cat state)
+    if before_write; then
+        echo SAFE_TO_CLOSE
+        if [ -f run.log ]; then cat run.log; fi
+        exit 0
+    fi
     case "$state" in
       FINISHED)
         owner=$(finished_owner) || owner=UNKNOWN

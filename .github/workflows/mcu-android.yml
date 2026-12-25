@@ -52,7 +52,7 @@ jobs:
           name: KONKR-MCU-Flasher-test-only
           retention-days: 7
           path: |
-            build/KONKR-MCU-Flasher-0.1.0-alpha.apk
+            build/KONKR-MCU-Flasher-0.1.1-alpha.apk
             build/SHA256SUMS
           if-no-files-found: error
       - name: Enable the hosted runner's Android emulator
