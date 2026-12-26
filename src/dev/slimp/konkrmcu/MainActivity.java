@@ -167,6 +167,10 @@ public final class MainActivity extends Screen {
         enable(closeFailed,!busy);
         enable(reset,!busy && !rehearsing && (!active || safe));
         installWhy.setVisibility(install.isEnabled()?View.GONE:View.VISIBLE);
+        if(install.isEnabled() && backend.checks.noLock) {
+            installWhy.setVisibility(View.VISIBLE);
+            installWhy.setText(Session.NO_LOCK_WARNING);
+        }
         if(!install.isEnabled()) {
             String reason;
             if(safe) reason="Use Close failed session, then check compatibility again.";
@@ -206,7 +210,7 @@ public final class MainActivity extends Screen {
                         !backend.unlocked()?"Unlock Android without pressing Power again.":
                         "Bootloader detected. Release all controls. Confirm within 45 seconds. Keep the screen on.";
                 else if(live.state==WRITING) message+="Keep the screen on. Leave any charger connected. Do not press Power or restart.";
-                else if(live.state==SAFE_TO_CLOSE) message+="No write started. Close this session to restore power settings and AYANEO services.";
+                else if(live.state==SAFE_TO_CLOSE) message+=(live.markerMissing?"Bootloader not confirmed (code 10). ":"")+"No write started. Close this session to restore power settings and AYANEO services.";
                 else message+=Backend.WARNING;
             }
             progress.setText(instructions(message,message.lastIndexOf('\n')+1));
@@ -376,12 +380,13 @@ public final class MainActivity extends Screen {
             stretch(guide);
             steps.setPadding(0,0,dp(16),0);
         }
+        if(backend.checks.noLock) text(steps,Session.NO_LOCK_WARNING,16,AMBER).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
         text(steps,"A failed write can disable the controller. A charger is recommended. Keep media volume audible.",15,AMBER);
         text(steps,"1   Turn off the screen only when prompted.",16,ACCENT).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
         text(steps,"2   Wait for the double beep. No beep means stop.",16,ACCENT).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
         text(steps,"IMPORTANT: Physically press the Power button. Do not wake the screen using the fingerprint sensor.",16,AMBER).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
         text(steps,"3   Hold Navigation for 2 seconds. Press Power once. Keep holding Navigation for 3 more seconds, then release.",16,ACCENT).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
-        text(steps,"4   Use an unregistered finger to press Power. If locked, swipe or enter your PIN after releasing Navigation. If unlocked, wait for bootloader confirmation. Do not press Power again.",15,ACCENT);
+        text(steps,"4   Use an unregistered finger to press Power. If locked, swipe or enter your PIN after releasing Navigation. Wait for bootloader confirmation. Do not press Power again.",15,ACCENT);
         text(steps,"Prepare starts one attempt. Writing requires a separate confirmation after bootloader detection.",14,WHITE);
         if(!split) body.addView(guide,-1,-2);
         guide.addView(new ButtonMap(this,ButtonMap.ViewMode.FIRMWARE_PREVIEW),-1,-2);

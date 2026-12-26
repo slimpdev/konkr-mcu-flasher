@@ -523,6 +523,11 @@ case "$verb" in
         if [ ! -e "$base/alpha6-trial-used" ] && (target=alpha6; hardware_ready); then echo ALPHA_TRIAL; fi
     elif [ ! -e "$base/stock-trial-used" ] && (target=stock; hardware_ready); then echo STOCK_TRIAL; fi
     if [ -c /dev/ttyHS1 ]; then echo UART; else echo UART_MISSING; fi
+    # This is advisory only. Keyguard state cannot confirm an MCU boot marker.
+    case "$(timeout 3 locksettings get-disabled --user 0 2>/dev/null || :)" in
+        true) echo LOCK_NONE ;;
+        false) echo LOCK_ENABLED ;;
+    esac
     if baseline >/dev/null; then echo UART_BASELINE; else echo UART_UNCONFIRMED; fi
     if [ -r /data/system/aya/aya_firmware_local_version.conf ]; then echo CACHE; fi
     # Empty input must cause the packaged engine to exit before opening UART.

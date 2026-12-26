@@ -228,6 +228,9 @@ final class Backend {
         d.root=Diagnostics.observed(c.platform,c.root);
         d.add("Root access",d.root,c.platform?d.identity:"Skipped on an unverified platform.");
         boolean probed=flags.contains("DIRECTORY");
+        c.noLock=flags.contains("LOCK_NONE");
+        d.add("Screen lock",c.noLock?ACTION:Diagnostics.observed(flags.contains("LOCK_ENABLED"),true),
+            c.noLock?Session.NO_LOCK_WARNING:"");
         c.uart=flags.contains("UART");
         c.uartBaseline=c.uart && flags.contains("UART_BASELINE") && !flags.contains("UART_UNCONFIRMED");
         c.helper=probed && flags.contains("JOURNAL") && flags.contains("HELPER");

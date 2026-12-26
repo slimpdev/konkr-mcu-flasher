@@ -5,6 +5,7 @@ import java.util.List;
 
 /** Reconstruct from the root ticket and its transcript, never from a saved UI screen. */
 public final class Session {
+    static final String NO_LOCK_WARNING="Screen lock is set to None. Bootloader entry failed in this mode on the test Elite. Enable Swipe or PIN in Android Settings and run Check compatibility again.";
     public enum State {
         IDLE, COMPATIBILITY_CHECK, IMAGE_VERIFIED, PREPARING, WAIT_SCREEN, UART_READY, WAITING_FOR_BOOTLOADER,
         WAITING_FOR_WRITE_AUTHORIZATION, WRITING, TRANSFER_CONFIRMED,
@@ -15,6 +16,7 @@ public final class Session {
         public boolean platform, root, helper, uart, uartBaseline, input, backupVerified,
             mobileValidated, image, idle;
         public boolean hardware;
+        public boolean noLock;
         public int battery = -1;
 
         public boolean batteryReady() { return battery>=60 && battery<=100; }
@@ -45,7 +47,11 @@ public final class Session {
 
     public final State state;
     public final int count;
-    private Session(State state, int count) { this.state=state; this.count=count; }
+    public final boolean markerMissing;
+    private Session(State state, int count) { this(state,count,false); }
+    private Session(State state, int count,boolean missing) {
+        this.state=state; this.count=count; markerMissing=missing;
+    }
 
     public static Session read(String status, String log, boolean stock, boolean restarted, boolean controller) {
         // A live read can end halfway through a write. Never authorize from a partial line.
@@ -53,7 +59,8 @@ public final class Session {
         boolean partial = running && !log.endsWith("\n");
         TransferReport report = TransferReport.parse(partial ? log.substring(0,log.lastIndexOf('\n')+1) : log,stock);
         State s = State.RECOVERY_REQUIRED;
-        if (status.equals("SAFE_TO_CLOSE")) return new Session(State.SAFE_TO_CLOSE,0);
+        if (status.equals("SAFE_TO_CLOSE")) return new Session(State.SAFE_TO_CLOSE,0,
+            log.endsWith("ENGINE_CODE 10\nEXIT_CODE 10\n"));
         if (!report.invalid) {
             if ((status.equals("CANCELLED_BEFORE_ENGINE") || status.equals("CLOSED_NO_WRITE")) && log.isEmpty()) {
                 s=State.FAILED;
