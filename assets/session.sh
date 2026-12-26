@@ -352,10 +352,108 @@ close_failed() {
     [ "$(cat "$base/active/ticket")" = "$token $target" ] &&
     mv "$base/active" failed
 }
+# Reattach only to a bound community ticket. Discovery cannot arm a worker.
+discover() {
+    [ -e "$base/active" ] || { echo IDLE; return 0; }
+    [ ! -L "$base/active" ] && [ -f "$base/active/ticket" ] &&
+    [ ! -L "$base/active/ticket" ] &&
+    [ "$(stat -c %u:%a:%h "$base/active/ticket")" = 0:600:1 ] || return 1
+    IFS=' ' read -r key kind extra < "$base/active/ticket" || return 1
+    echo "$key" | grep -Eq '^[0-9a-f]{32}$' || return 1
+    case "$kind" in stock|alpha6) ;; *) return 1 ;; esac
+    [ "$(cat "$base/active/ticket")" = "$key $kind" ] &&
+    [ ! -L "$base/$key" ] && [ "$(stat -c %u:%a "$base/$key")" = 0:700 ] &&
+    cd "$base/$key" && [ "$(cat operation)" = "$key $kind" ] || return 1
+    armed=0
+    if [ -d authorization-used ] && [ -f arm ]; then armed=1; fi
+    echo "FOUND $key $kind $armed"
+}
+# Never replay settings from a historical ticket.
+archived() (
+    cd "$1" || exit 1
+    [ ! -e resume-pending ] || exit 1
+    key=$(basename "$1")
+    for end in closed failed cancelled; do
+        [ -f "$end/ticket" ] || continue
+        entry=$(cat "$end/ticket") || exit 1
+        case "$entry" in
+            "$key servicecheck") [ "$end" = closed ] && [ ! -e run.log ] && [ ! -e engine.start ] && [ ! -e arm ]; exit $? ;;
+            "$key stock"|"$key alpha6") ;;
+            *) exit 1;;
+        esac
+        case "$end" in
+            closed) [ "$(cat state)" = FINISHED ] && [ "$(cat exit_code)" = 0 ] &&
+                [ -d authorization-used ] && [ -s run.log ] && [ -s release-boot-id ] &&
+                [ "$(tail -n 1 run.log)" = "EXIT_CODE 0" ] &&
+                grep -qx 'ACKS_VERIFIED 1010' run.log && grep -qx 'STARTUP_MARKER VERIFIED' run.log &&
+                grep -qx 'QUIT_SENT 1' run.log && grep -qx 'ENGINE_CODE 0' run.log || exit 1 ;;
+            failed) token=$key; target=$(echo "$entry" | cut -d' ' -f2); before_write || exit 1 ;;
+            cancelled) [ "$(cat state)" = PREPARE_FAILED ] && [ ! -e run.log ] &&
+                [ ! -e engine.start ] && [ ! -e engine.pid ] &&
+                [ ! -e arm ] && [ ! -e authorization-used ] || exit 1 ;;
+        esac
+        exit 0
+    done
+    exit 1
+)
+reset_allowed() {
+    [ "$community" = enabled ] && [ -d "$base/active" ] &&
+    [ ! -e "$base/active/ticket" ] || return 1
+    for item in "$base"/*; do
+        [ ! -L "$item" ] || return 1
+        if [ -e "$item/run.log" ] || [ -e "$item/operation" ] || [ -e "$item/engine.start" ]; then
+            basename "$item" | grep -Eq '^[0-9a-f]{32}$' && archived "$item" || return 1
+            continue
+        fi
+        [ ! -L "$item" ] && [ ! -e "$item/resume-pending" ] || return 1
+        case "$(basename "$item")" in
+            active|original-v8|stock-trial-used|alpha6-trial-used) ;;
+            call-*) [ "$item" = "$1" ] || return 1 ;;
+            dry-*) case "$(cat "$item/state")" in OBSERVED|DOZE_OBSERVED|INCOMPLETE) ;; *) return 1;; esac ;;
+            check-*) [ ! -e "$item/run.log" ] && [ ! -e "$item/operation" ] && [ ! -e "$item/engine.start" ] || return 1 ;;
+            rx-*) [ -f "$item/closed/ticket" ] && [ ! -e "$item/run.log" ] || return 1 ;;
+            *) archived "$item" || return 1 ;;
+        esac
+    done
+    baseline >/dev/null
+}
 if [ ! -e "$base" ]; then mkdir -m 700 "$base"; fi
 [ ! -L "$base" ] && [ "$(stat -c '%u:%a' "$base")" = 0:700 ] || exit 5
 
 case "$verb" in
+  discover)
+    [ "$community" = enabled ] && discover || exit 25
+    exit 0 ;;
+  journals)
+    [ "$community" = enabled ] || exit 25
+    echo JOURNALS
+    for log in "$base"/*/run.log; do
+        [ -f "$log" ] || continue
+        name=$(basename "$(dirname "$log")")
+        echo "$name" | grep -Eq '^[0-9a-f]{32}$' || exit 25
+        echo "$name"
+    done
+    exit 0 ;;
+  journal)
+    [ "$community" = enabled ] && [ ! -L "$dir" ] && [ ! -L "$dir/run.log" ] &&
+    [ "$(stat -c %u:%a:%h "$dir/run.log")" = 0:600:1 ] || exit 25
+    echo JOURNAL
+    cat "$dir/run.log"
+    exit 0 ;;
+  original)
+    [ "$community" = enabled ] && backup_ready || exit 25
+    base64 "$backup"
+    exit 0 ;;
+  reset)
+    [ "$base" = /data/local/konkr-mcu ] && [ "$community" = enabled ] || exit 25
+    mkdir "$base/active" || exit 25
+    trap 'rmdir "$base/active"' EXIT
+    reset_allowed "$4" || exit 25
+    for item in "$base"/*; do
+        [ "$item" = "$4" ] || [ "$item" = "$base/active" ] || rm -rf "$item"
+    done
+    echo RESET
+    exit 0 ;;
   servicecheck)
     # Maintainer only. No UI entry point, engine, image or tty open.
     trap '' HUP
@@ -517,6 +615,8 @@ if [ "$verb" = status ] && [ ! -e "$base/active" ] &&
 fi
 [ "$(cat "$base/active/ticket")" = "$token $target" ] || exit 7
 case "$verb" in
+  restarted)
+    if boot_changed; then echo RESTARTED; else echo SAME_OR_UNKNOWN; fi ;;
   cancel)
     close_failed || exit 19
     echo CLOSED_NO_WRITE ;;

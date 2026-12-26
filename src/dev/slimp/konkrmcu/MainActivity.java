@@ -12,13 +12,13 @@ import java.util.concurrent.Callable;
 import static dev.slimp.konkrmcu.Session.State.*;
 
 public final class MainActivity extends Screen {
-    static final int IMPORT=1, EXPORT=2, REVIEW=3, LOG=4, BACKUP=5;
+    static final int IMPORT=1, EXPORT=2, REVIEW=3, LOG=4, BACKUP=5, SAVE_ORIGINAL=6, SAVE_JOURNALS=7;
     TextView root,compat,firmware,progress,summary;
     Button details,dry,resumeVendor,supportLink;
     String dryState="";
     boolean showResults;
     TextView installWhy;
-    Button closeFailed,install,restore,alpha,backup,select,authorize,check,test;
+    Button reset,closeFailed,install,restore,alpha,backup,select,authorize,check,test;
     ProgressBar bar;
     Session live;
     boolean foreground, busy, prompted, submitted;
@@ -117,6 +117,8 @@ public final class MainActivity extends Screen {
         backup=action(files,"Back up original stock v8",false,v->document(BACKUP,"dfu_update_b_kr02.bin"));
         action(files,"Check a saved transfer log",false,v->document(REVIEW,null));
         action(files,"View / export logs",false,v->logs());
+        reset=action(files,"Reset application data",false,v->resetDialog());
+        reset.setVisibility(backend.communityBuild()?View.VISIBLE:View.GONE);
         render();
     }
 
@@ -163,6 +165,7 @@ public final class MainActivity extends Screen {
         boolean safe=active && live!=null && live.state==SAFE_TO_CLOSE;
         closeFailed.setVisibility(safe?View.VISIBLE:View.GONE);
         enable(closeFailed,!busy);
+        enable(reset,!busy && !rehearsing && (!active || safe));
         installWhy.setVisibility(install.isEnabled()?View.GONE:View.VISIBLE);
         if(!install.isEnabled()) {
             String reason;
@@ -182,7 +185,7 @@ public final class MainActivity extends Screen {
         resumeVendor.setVisibility(active && live!=null && live.state==VENDOR_RESTART_REQUIRED?View.VISIBLE:View.GONE);
         bar.setVisibility(active?View.VISIBLE:View.GONE);
         authorize.setVisibility(active && live!=null && live.state==WAITING_FOR_WRITE_AUTHORIZATION?View.VISIBLE:View.GONE);
-        enable(authorize,!submitted);
+        enable(authorize,!submitted && backend.unlocked() && !backend.recovered());
         if(active) {
             String message="Session status unknown. "+Backend.WARNING;
             if(live!=null) {
@@ -199,7 +202,9 @@ public final class MainActivity extends Screen {
                 else if(live.state==UART_READY || live.state==WAITING_FOR_BOOTLOADER)
                     message+="Use Navigation only after the double beep. Never repeat the shortcut.";
                 else if(live.state==WAITING_FOR_WRITE_AUTHORIZATION)
-                    message+="Bootloader detected. Release all controls. Confirm within 45 seconds. Keep the screen on.";
+                    message+=backend.recovered()?"Recovered session. Authorization disabled. Wait for the worker to stop.":
+                        !backend.unlocked()?"Unlock Android without pressing Power again.":
+                        "Bootloader detected. Release all controls. Confirm within 45 seconds. Keep the screen on.";
                 else if(live.state==WRITING) message+="Keep the screen on. Leave any charger connected. Do not press Power or restart.";
                 else if(live.state==SAFE_TO_CLOSE) message+="No write started. Close this session to restore power settings and AYANEO services.";
                 else message+=Backend.WARNING;
@@ -219,6 +224,24 @@ public final class MainActivity extends Screen {
     @Override protected void onResume() {
         super.onResume();
         foreground=true;
+        if(!backend.discovered && !backend.active() && backend.communityBuild() && Backend.device()) {
+            if(busy) return;
+            busy=true;
+            render();
+            Backend.IO.execute(()->{
+                try { backend.discover(); backend.discovered=true; }
+                catch(Exception ignored) { backend.discovered=false; }
+                runOnUiThread(()->{
+                    busy=false;
+                    if(isDestroyed()) return;
+                    if(backend.active()) { recreate(); return; }
+                    if(!backend.discovered)
+                        progress.setText("Session lookup failed. Check vendor root access and reopen Flasher.");
+                    refresh();
+                });
+            });
+            return;
+        }
         if(!busy && live==null && !backend.active() && !backend.dryActive() && backend.controllerTestCompleted())
             work(()->backend.afterLocalChange("Controller test confirmed."),true);
         else refresh();
@@ -358,6 +381,7 @@ public final class MainActivity extends Screen {
         text(steps,"2   Wait for the double beep. No beep means stop.",16,ACCENT).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
         text(steps,"IMPORTANT: Physically press the Power button. Do not wake the screen using the fingerprint sensor.",16,AMBER).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
         text(steps,"3   Hold Navigation for 2 seconds. Press Power once. Keep holding Navigation for 3 more seconds, then release.",16,ACCENT).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
+        text(steps,"4   Use an unregistered finger to press Power. If locked, swipe or enter your PIN after releasing Navigation. If unlocked, wait for bootloader confirmation. Do not press Power again.",15,ACCENT);
         text(steps,"Prepare starts one attempt. Writing requires a separate confirmation after bootloader detection.",14,WHITE);
         if(!split) body.addView(guide,-1,-2);
         guide.addView(new ButtonMap(this,ButtonMap.ViewMode.FIRMWARE_PREVIEW),-1,-2);
@@ -452,9 +476,23 @@ public final class MainActivity extends Screen {
             }));
     }
 
+    void resetDialog() {
+        LinearLayout body=box();
+        text(body,"Save your original stock v8 and diagnostics before resetting. After exporting, return here to continue.",15,WHITE);
+        action(body,"Save original stock v8",false,v->document(SAVE_ORIGINAL,"dfu_update_b_kr02.bin"));
+        action(body,"Save session logs",false,v->document(SAVE_JOURNALS,"konkr-sessions.txt"));
+        text(body,"Reset removes all local images, protected backups, settings and session logs. It does not change MCU firmware. The app will close.",15,AMBER);
+        popup("Reset application data",body,"Continue",()->confirm("Erase application data?",
+            "This cannot be undone. Reset is blocked if a transfer is unresolved or restoration cannot be verified.",
+            "Erase data",()->work(()->{
+                try { return backend.resetApplication(); }
+                catch(Exception e) { return "Reset incomplete. Preserve session data. Check AYANEO services, recovery status and root access."; }
+            })),"Cancel");
+    }
+
     void document(int request,String name) {
         Intent i=new Intent(name==null?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT)
-            .setType(name==null?"*/*":request==LOG?"text/plain":"application/octet-stream")
+            .setType(name==null?"*/*":(request==LOG || request==SAVE_JOURNALS)?"text/plain":"application/octet-stream")
             .addCategory(Intent.CATEGORY_OPENABLE);
         if(name!=null) i.putExtra(Intent.EXTRA_TITLE,name);
         try { startActivityForResult(i,request); }
@@ -475,8 +513,18 @@ public final class MainActivity extends Screen {
                 return valid?"Saved log has 1010 ordered ACKs and startup. No Flash readback or current device verification.":
                     "Unconfirmed log. Do not retry or reboot based on this file.";
             }
-            byte[] out=request==LOG?backend.log().getBytes(StandardCharsets.UTF_8):backend.image(request==BACKUP);
+            if(request==SAVE_JOURNALS) {
+                try(OutputStream stream=getContentResolver().openOutputStream(uri,"wt")) {
+                    backend.exportJournals(stream);
+                }
+                return "Session logs exported.";
+            }
+            byte[] out=request==SAVE_ORIGINAL?backend.originalForExport():request==LOG?backend.log().getBytes(StandardCharsets.UTF_8):backend.image(request==BACKUP);
             try(OutputStream stream=getContentResolver().openOutputStream(uri,"wt")) { stream.write(out); }
+            if(request==SAVE_ORIGINAL) {
+                if(!java.util.Arrays.equals(out,Backend.read(getContentResolver().openInputStream(uri),out.length))) throw new IOException();
+                return "Original stock v8 export verified.";
+            }
             if(request==BACKUP) {
                 backend.verifyBackup(uri);
                 return backend.afterLocalChange("Stock v8 export verified.");

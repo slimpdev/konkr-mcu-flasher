@@ -108,7 +108,7 @@ final class Backend {
 
     private String command(String verb,String key,boolean restore) throws Exception {
         if(!platform() || !key.matches("[0-9a-f]{32}") ||
-            !verb.matches("probe|prepare|status|cancel|authorize|complete|archive|start|screen|fixture|backup")) throw new IOException();
+            !verb.matches("discover|original|journals|journal|restarted|reset|probe|prepare|status|cancel|authorize|complete|archive|start|screen|fixture|backup")) throw new IOException();
         String apk=app.getApplicationInfo().sourceDir;
         if(!apk.matches("/data/app/[A-Za-z0-9_~+=./-]+/base\\.apk") || apk.contains("..")) throw new IOException();
         boolean screen=verb.equals("start") || verb.equals("screen");
@@ -154,7 +154,7 @@ final class Backend {
                 (verb.equals("screen")?"status":verb)+" "+key+" "+target+" "+elf+extra+
                 "; ); rc=$?; echo END_"+nonce+"=$rc";
             if(cmd.length()>1200) throw new IOException();
-            String out=execWithTimeout(verb.equals("cancel")?60:15,XSU,"/system/bin/sh","-c","'"+cmd+"'").replace("\r","");
+            String out=execWithTimeout((verb.equals("cancel") || verb.equals("reset"))?60:15,XSU,"/system/bin/sh","-c","'"+cmd+"'").replace("\r","");
             String payload=ExitFrame.unwrap(out,nonce);
             return screen || fixture ? payload.trim() : payload;
         } finally {
@@ -337,6 +337,57 @@ final class Backend {
         if(dryActive() && dryExpired()) ticket.edit().remove("dry").putString("dryResult","INCOMPLETE").commit();
     }
 
+    boolean discovered;
+    boolean recovered() { return ticket.getBoolean("recovered",false); }
+
+    void discover() throws Exception {
+        if(active() || !communityBuild() || !platform()) return;
+        String found=command("discover",id(),false).trim();
+        if(found.equals("IDLE")) return;
+        if(!found.matches("FOUND [0-9a-f]{32} (stock|alpha6) [01]")) throw new IOException();
+        String[] f=found.split(" ");
+        if(!ticket.edit().putString("id",f[1]).putBoolean("restore",f[2].equals("stock"))
+            .putBoolean("submitted",f[3].equals("1")).putBoolean("recovered",true)
+            .putBoolean("rangeChecked",false).remove("boot").remove("dry").commit()) throw new IOException();
+    }
+
+    boolean unlocked() {
+        android.app.KeyguardManager lock=app.getSystemService(android.app.KeyguardManager.class);
+        PowerManager power=app.getSystemService(PowerManager.class);
+        return lock!=null && power!=null && Session.screenReady(power.isInteractive(),
+            lock.isKeyguardLocked(),lock.isDeviceLocked());
+    }
+
+    byte[] originalForExport() throws Exception {
+        if(verified()) return image(true);
+        byte[] copy=android.util.Base64.decode(command("original",id(),true),android.util.Base64.DEFAULT);
+        FirmwarePatch.apply(copy);
+        return copy;
+    }
+
+    void exportJournals(OutputStream stream) throws Exception {
+        String[] keys=command("journals",id(),false).trim().split("\n");
+        if(!keys[0].equals("JOURNALS")) throw new IOException();
+        if(keys.length==1) stream.write(log().getBytes(StandardCharsets.UTF_8));
+        for(int i=1;i<keys.length;i++) {
+            String raw=command("journal",keys[i],false);
+            if(!raw.startsWith("JOURNAL\n")) throw new IOException();
+            stream.write(("Session "+i+"\n"+sanitize(raw.substring(8))+"\n").getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    String resetApplication() throws Exception {
+        if(!communityBuild() || dryActive()) throw new IOException();
+        if(active()) {
+            closeFailed();
+            if(status().state!=Session.State.FAILED || active()) throw new IOException();
+        }
+        if(!command("reset",id(),false).trim().equals("RESET")) throw new IOException();
+        if(!app.getSystemService(android.app.ActivityManager.class).clearApplicationUserData())
+            throw new IOException();
+        return "Reset requested.";
+    }
+
     boolean active() { return ticket.contains("id"); }
     boolean restore() { return ticket.getBoolean("restore",false); }
     int boot() { return Settings.Global.getInt(app.getContentResolver(),Settings.Global.BOOT_COUNT,-1); }
@@ -345,7 +396,7 @@ final class Backend {
         if(!permits(restore) || active() || dryActive() || !check().blockers().isEmpty() || boot()<0) throw new IOException();
         String key=id();
         if(!ticket.edit().putString("id",key).putBoolean("restore",restore).putInt("boot",boot())
-            .putBoolean("rangeChecked",false).putBoolean("submitted",false).commit()) throw new IOException();
+            .putBoolean("rangeChecked",false).putBoolean("submitted",false).remove("recovered").commit()) throw new IOException();
         String result=command("prepare",key,restore).trim();
         if(result.equals("PREFLIGHT_REJECTED")) {
             if(!ticket.edit().remove("id").commit()) throw new IOException();
@@ -360,7 +411,9 @@ final class Backend {
         return command(verb,ticket.getString("id",""),restore());
     }
 
+    boolean recoveredBoot;
     boolean restarted() {
+        if(recovered()) return recoveredBoot;
         int start=ticket.getInt("boot",-1);
         return start>=0 && boot()>start;
     }
@@ -374,7 +427,11 @@ final class Backend {
     Session status() throws Exception {
         String[] parts=current("status").split("\n",2);
         if(parts.length!=2) throw new IOException();
-        Session result=Session.read(parts[0],parts[1],restore(),restarted(),pad()!=null);
+        // CLOSED already requires boot_changed and restored ownership in the root script.
+        boolean afterBoot=restarted() || (recovered() && parts[0].equals("CLOSED"));
+        if(recovered() && parts[0].startsWith("FINISHED 0 "))
+            afterBoot=recoveredBoot=current("restarted").trim().equals("RESTARTED");
+        Session result=Session.read(parts[0],parts[1],restore(),afterBoot,pad()!=null);
         if(result.state==Session.State.FAILED) {
             if((!parts[0].equals("CLOSED_NO_WRITE") && ticket.getBoolean("submitted",false)) || !ticket.edit().remove("id")
                 .putBoolean("rangeChecked",false).commit()) throw new IOException();
@@ -394,6 +451,10 @@ final class Backend {
         if(!active() && !ticket.contains("last")) return diagnostics.report()+"Screen rehearsal "+(dryActive()?"Pending":dryResult().isEmpty()?"Not run":dryResult());
         String raw=active()?current("status"):command("archive",ticket.getString("last",""),ticket.getBoolean("lastStock",restore()));
         if(active() && raw.contains("\n")) raw=raw.substring(raw.indexOf('\n')+1);
+        return sanitize(raw);
+    }
+
+    private String sanitize(String raw) {
         StringBuilder safe=new StringBuilder();
         for(String line:raw.split("\n"))
             if(line.matches("[A-Z0-9_ ]{1,80}") && !line.contains("HEX")) safe.append(line).append('\n');
@@ -413,7 +474,7 @@ final class Backend {
     }
 
     void authorize() throws Exception {
-        if(!active() || !permits(restore()) || status().state!=Session.State.WAITING_FOR_WRITE_AUTHORIZATION
+        if(!active() || recovered() || !unlocked() || !permits(restore()) || status().state!=Session.State.WAITING_FOR_WRITE_AUTHORIZATION
             || ticket.getBoolean("submitted",false) || !ticket.edit().putBoolean("submitted",true).commit()
             || !current("authorize").trim().equals("AUTHORIZED")) throw new IOException();
     }

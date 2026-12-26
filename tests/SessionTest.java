@@ -9,6 +9,14 @@ public class SessionTest {
     }
 
     public static void main(String[] args) throws Exception {
+        // Swipe, PIN, no lock and biometric wake all require an interactive,
+        // unlocked display. Screen state alone never supplies a boot marker.
+        check(!Session.screenReady(true,true,false));
+        check(!Session.screenReady(true,true,true));
+        check(!Session.screenReady(true,false,true));
+        check(!Session.screenReady(false,false,false));
+        check(Session.screenReady(true,false,false));
+        check(Session.read("RUNNING","",false,false,true).state!=WAITING_FOR_WRITE_AUTHORIZATION);
         Session.Checks c = new Session.Checks();
         c.battery=60;
         for (java.lang.reflect.Field f: c.getClass().getFields())

@@ -448,3 +448,45 @@ for target,label in [('stock','STOCK V8'),('alpha6','ALPHA 6')]:
         subprocess.run([bash,"-s"],cwd=tmp,text=True,check=True,
                        input=trial_guards+f"target={target}\nlabel='{label}'\n"+failed_mock)
 print("PASS both targets, failed preparation, timeouts, partial first write, cleanup failures and archive")
+
+# Only temporary fixtures. Never execute the Android deletion command.
+recovery_mock=r"""
+set -eu
+base=$PWD
+community=enabled
+token=0123456789abcdef0123456789abcdef
+baseline() { return 0; }
+stat() { case "$2" in %u:%a:%h) echo 0:600:1;; *) echo 0:700;; esac; }
+[ "$(discover)" = IDLE ]
+mkdir active "$token"
+for target in stock alpha6; do
+    echo "$token $target" > active/ticket
+    echo "other $target" > "$token/operation"
+    if (discover); then exit 80; fi
+    cp active/ticket "$token/operation"
+    [ "$(discover)" = "FOUND $token $target 0" ]
+    if reset_allowed unused; then exit 81; fi
+done
+mkdir "$token/authorization-used"
+touch "$token/arm"
+[ "$(discover)" = "FOUND $token alpha6 1" ]
+mv active/ticket "$token/orphan"
+echo FINISHED > "$token/state"
+echo 12 > "$token/exit_code"
+echo FIRST_WRITE_ATTEMPT > "$token/run.log"
+if reset_allowed unused; then exit 82; fi
+mkdir "$token/closed"
+mv "$token/orphan" "$token/closed/ticket"
+if reset_allowed unused; then exit 83; fi
+echo 0 > "$token/exit_code"
+echo boot > "$token/release-boot-id"
+echo 'EXIT_CODE 0' > "$token/run.log"
+if reset_allowed unused; then exit 85; fi
+printf '%s\n' 'ACKS_VERIFIED 1010' 'STARTUP_MARKER VERIFIED' 'QUIT_SENT 1' 'ENGINE_CODE 0' 'EXIT_CODE 0' > "$token/run.log"
+reset_allowed unused
+mkdir "$token/resume-pending"
+if reset_allowed unused; then exit 84; fi
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    subprocess.run([bash,"-s"],cwd=tmp,text=True,check=True,input=trial_guards+recovery_mock)
+print("PASS discovery, target mismatch, orphan, interrupted operation and pending service reset guards")

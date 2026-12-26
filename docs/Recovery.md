@@ -23,3 +23,13 @@ If GameWindow has the UART and AYASettings is missing, choose **Open AYASettings
 ## Button identification only
 
 [View the firmware-mode diagram](../assets/firmware-mode.png). Navigation is above the left stick. The diagnostic build never issues a ready signal. Do not follow the entry steps.
+
+## After app data loss
+
+Open the signed community build. It checks the protected active ticket against the original operation and target. A recovered session cannot authorize a new write. A completed transfer still requires the restart and controller check. A missing or ambiguous record is not evidence that a write never started.
+
+## Reset application data
+
+Save the original stock v8 file and session logs outside the app first. A protected stock backup can be exported even if the private app copy was lost. This is a saved file, not a readback from the MCU.
+
+Reset closes a verified pre-write failure, restores its original power settings and checks AYANEO services. It refuses to erase an unresolved transfer. It does not replay settings from historical sessions. Confirming **Erase data** removes protected backups, archived sessions and application data, then closes Flasher. It does not change controller firmware.

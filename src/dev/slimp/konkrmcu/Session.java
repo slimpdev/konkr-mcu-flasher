@@ -80,6 +80,10 @@ public final class Session {
         return new Session(s,report.acknowledgments);
     }
 
+    public static boolean screenReady(boolean interactive,boolean keyguard,boolean deviceLocked) {
+        return interactive && !keyguard && !deviceLocked;
+    }
+
     public boolean calibrationAllowed() {
         return state==State.CONTROLLER_CHECK_REQUIRED;
     }

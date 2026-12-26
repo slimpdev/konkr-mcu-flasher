@@ -2,6 +2,7 @@
 
 This update changes the Android app only. Controller firmware **v8.1 Alpha 6** is unchanged. If you already run Alpha 6, you do not need to flash again.
 
+- Recover the active session after app data loss. Export stock and session logs before using **Reset application data**. Unresolved writes block reset.
 - **Close failed session** restores AYANEO services and power settings after a verified failure before writing. Interrupted writes and uncertain results stay locked with their logs.
 - The manual controller test is optional before flashing and required after a confirmed transfer. Controller detection and both manual confirmations remain mandatory.
 - A disabled **Install community firmware** button now explains what needs attention.
