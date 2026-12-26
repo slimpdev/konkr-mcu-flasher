@@ -290,6 +290,7 @@ expected_failure() {
         else
             echo "READY $label UART"
             echo WAIT_BOOT_MARKER
+            if [ -n "$detail" ]; then echo "$detail"; fi
             if [ "$rc" != 10 ]; then
                 echo 'BOOT_MARKER VERIFIED'
                 echo WAIT_ARM
@@ -350,8 +351,14 @@ before_write() {
         17) [ -f arm ] && [ -d authorization-used ] || return 1 ;;
         *) return 1 ;;
     esac
-    failure= last=
+    failure= last= detail=
     case "$rc" in
+        10) # Older workers have no BOOT_RX record. Always match the full transcript.
+            fourth=$(sed -n '4p' run.log) || return 1
+            if [ "$fourth" != 'BLOCKS_SENT 0' ]; then
+                echo "$fourth" | grep -Eq '^BOOT_RX 3[1-9] [0-9]{1,5} ([0-9]{1,10}|UNKNOWN)$' || return 1
+                detail=$fourth
+            fi ;;
         3) failure=$(sed -n '2p' run.log)
            case "$failure" in 'ERROR OPEN'|'ERROR TERMIOS'|'ERROR EXCLUSIVE'|'ERROR EXCLUSIVE VERIFY') ;; *) return 1;; esac ;;
         17) last=$(grep '^PREWRITE_COUNTDOWN ' run.log | tail -1 | cut -d' ' -f2)
@@ -574,7 +581,7 @@ case "$verb" in
     [ "$community" = enabled ] || [ ! -e "$base/$target-trial-used" ] || exit 6
     case "$entry:$target:$5" in
       enabled:alpha6:"$entry_sha") ;;
-      disabled:stock:fbb976de780654810c167a7273e71e92022c10db007acf129d82a4ab5583d7d2|disabled:alpha6:93338c0d8b61c6932d6a2e61dab86da10460e2919c71a1498e799170c913dfd0) ;;
+      disabled:stock:1ebc1ffed675be8b3e2883fbbaadeb41c0ebd49d48b86bd75b51b4db0ac36dba|disabled:alpha6:f38181dd12f24a82f69849b32fa279be72d2172caaee86fc3c180c5bb214a75e) ;;
       *) exit 6 ;;
     esac
     [ ! -e "$dir" ] && [ ! -L "$dir" ] || exit 6
@@ -626,7 +633,14 @@ esac
 cd "$dir"
 if [ "$verb" = status ] && [ ! -e "$base/active" ] && [ -f failed/ticket ] &&
    [ "$(cat failed/ticket)" = "$token $target" ] && [ ! -e resume-pending ] && before_write; then
-    echo CLOSED_NO_WRITE
+    if [ "$entry" = enabled ] && [ "$(cat exit_code 2>/dev/null)" = 30 ] &&
+       [ "$(cat engine.sha)" = "$entry_sha" ] && grep -qx 'DRIVER_TX UNCHANGED' run.log; then
+        echo CLOSED_ENTRY_MARKER
+    elif [ -f exit_code ] && grep -Eq '^(10|17|18)$' exit_code; then
+        echo CLOSED_BEFORE_WRITE
+    else
+        echo CLOSED_NO_WRITE
+    fi
     exit 0
 fi
 if [ "$verb" = status ] && [ ! -e "$base/active" ] && [ -f cancelled/ticket ] &&

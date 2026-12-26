@@ -229,7 +229,7 @@ final class Backend {
         d.add("Root access",d.root,c.platform?d.identity:"Skipped on an unverified platform.");
         boolean probed=flags.contains("DIRECTORY");
         c.noLock=flags.contains("LOCK_NONE");
-        d.add("Screen lock",c.noLock?ACTION:Diagnostics.observed(flags.contains("LOCK_ENABLED"),true),
+        d.add("Screen lock",c.noLock?OPTIONAL:Diagnostics.observed(flags.contains("LOCK_ENABLED"),true),
             c.noLock?Session.NO_LOCK_WARNING:"");
         c.uart=flags.contains("UART");
         c.uartBaseline=c.uart && flags.contains("UART_BASELINE") && !flags.contains("UART_UNCONFIRMED");
@@ -443,7 +443,7 @@ final class Backend {
             afterBoot=recoveredBoot=current("restarted").trim().equals("RESTARTED");
         Session result=Session.read(parts[0],parts[1],restore(),afterBoot,pad()!=null);
         if(result.state==Session.State.FAILED) {
-            if((!parts[0].equals("CLOSED_NO_WRITE") && ticket.getBoolean("submitted",false)) || !ticket.edit().remove("id")
+            if((parts[0].equals("CANCELLED_BEFORE_ENGINE") && ticket.getBoolean("submitted",false)) || !ticket.edit().remove("id")
                 .putBoolean("rangeChecked",false).commit()) throw new IOException();
             checks=new Session.Checks();
             diagnostics=new Diagnostics();

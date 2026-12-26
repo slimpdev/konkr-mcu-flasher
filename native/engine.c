@@ -47,11 +47,11 @@ static void out(const char *p,ul n) { while(n) { long k=sc(N(write),1,(long)p,n,
 /* Wait only until absolute monotonic deadline; EINTR cannot extend it.
  * Returns 1 ready, 0 timeout, negative error. Read queued bytes on HUP. */
 static int waitfd(int fd,short events,long deadline) {
- for(;;) { long t=now(); if(t<0) return -1; long left=deadline-t; if(left<=0) return 0;
+ for(;;) { long t=now(); if(t<0) return -2; long left=deadline-t; if(left<=0) return 0;
   struct ts timeout={left/1000,(left%1000)*1000000}; struct pollfd p={fd,events,0};
   long r=sc(N(ppoll),(long)&p,1,(long)&timeout,0,0,0);
   if(r==-4) continue; if(r<0) return -1; if(r==0) return 0;
-  if(p.revents&events) return 1; if(p.revents&56) return -1;
+  if(p.revents&events) return 1; if(p.revents&56) return -3;
  }
 }
 #define IMAGE_SIZE 58568
@@ -77,7 +77,7 @@ static void hexbytes(const u8 *p,ul n){const char hex[]="0123456789abcdef";for(u
 static void io_failure(unsigned i,int wr,int r,struct io_detail*d,const u8*rx){
  BLOCK_EVENT("FAILED_BLOCK ",i);if(wr){SAY("IO_WRITE\n");}else{SAY("IO_READ\n");}
  PROGRESS("IO_BYTES ",d->done);
- if(r==0){SAY("IO_TIMEOUT\n");}else if(d->wait_result==-2){SAY("IO_CLOCK_ERROR\n");}else if(d->wait_result<0){SAY("IO_POLL_OR_CLOCK_ERROR\n");}else if(d->error<0){PROGRESS("IO_ERRNO ",(unsigned)-d->error);}else if(d->eof){SAY("IO_EOF\n");}else{SAY("IO_UNKNOWN_ERROR\n");}
+ if(r==0){SAY("IO_TIMEOUT\n");}else if(d->wait_result==-2){SAY("IO_CLOCK_ERROR\n");}else if(d->wait_result==-3){SAY("IO_UART_DISCONNECTED\n");}else if(d->wait_result<0){SAY("IO_POLL_OR_CLOCK_ERROR\n");}else if(d->error<0){PROGRESS("IO_ERRNO ",(unsigned)-d->error);}else if(d->eof){SAY("IO_EOF\n");}else{SAY("IO_UNKNOWN_ERROR\n");}
  if(!wr){SAY("PARTIAL_ACK_HEX ");hexbytes(rx,d->done);SAY("\n");}
 }
 /* SHA-256 for exact candidate whitelist, independent of host. */
@@ -90,7 +90,41 @@ static int load_image(void){ul got=0;while(got<IMAGE_SIZE){long n=sc(N(read),0,(
 static void frame(unsigned i,u8*p,u8*a){zero(p,64);zero(a,64);unsigned remaining=IMAGE_SIZE-58*i; unsigned n=remaining<58?remaining:58,sum=0;for(unsigned j=0;j<n;j++){p[6+j]=image[58*i+j];sum+=p[6+j];}p[0]=(u8)sum;p[1]=(u8)(sum>>8);p[2]=n;p[3]=2;p[4]=(u8)i;p[5]=(u8)(i>>8);for(int j=2;j<6;j++)a[j]=p[j];}
 /* Streaming marker detection handles fragmented markers and up to 64 KiB noise.
  * Reject contradictory marker and bytes after marker in the same read. */
-static int marker(int fd,const u8*want,ul wn,const u8*bad,ul bn,long ms){u8 b[256],win[32];ul count=0,used=0;long t=now();if(t<0)return -1;long end=t+ms;while(count<65536){int r=waitfd(fd,1,end);if(r!=1)return r;long n=sc(N(read),fd,(long)b,sizeof(b),0,0,0);if(n==-4||n==-11)continue;if(n<=0)return -1;for(long j=0;j<n;j++){if(++count>65536)return -1;if(used==sizeof(win)){for(ul k=1;k<used;k++)win[k-1]=win[k];used--;}win[used++]=b[j];if(used>=bn&&same(win+used-bn,bad,bn))return -2;if(used>=wn&&same(win+used-wn,want,wn))return j==n-1?1:-2;}}return -1;}
+/* Report only failed entry attempts. Never log received payload bytes. */
+static int marker(int fd,const u8*want,ul wn,const u8*bad,ul bn,long ms) {
+ u8 b[256],win[32];
+ ul count=0,used=0,received=0;
+ long start=now(),end=start+ms;
+ unsigned reason=31;
+ if(start<0) goto failed;
+ while(count<65536) {
+  int r=waitfd(fd,1,end);
+  if(r!=1){reason=r==0?32:r==-2?31:r==-3?34:33;goto failed;}
+  long n=sc(N(read),fd,(long)b,sizeof(b),0,0,0);
+  if(n==-4||n==-11)continue;
+  if(n<=0){reason=n?35:36;goto failed;}
+  received+=n;
+  for(long j=0;j<n;j++){
+   if(++count>65536){reason=37;goto failed;}
+   if(used==sizeof(win)){for(ul k=1;k<used;k++)win[k-1]=win[k];used--;}
+   win[used++]=b[j];
+   if(used>=bn&&same(win+used-bn,bad,bn)){reason=38;goto failed;}
+   if(used>=wn&&same(win+used-wn,want,wn)){
+    if(j==n-1)return 1;
+    reason=39;goto failed;
+   }
+  }
+ }
+ reason=37;
+failed:
+ if(want==boot){
+  long stop=now();
+  SAY("BOOT_RX ");number(reason);SAY(" ");number(received);SAY(" ");
+  if(start<0||stop<start){SAY("UNKNOWN");}else number(stop-start);
+  SAY("\n");
+ }
+ return -1;
+}
 struct result {unsigned sent,acked,quit,started;int code;};
 #ifndef ENGINE_SIM
 /* Never write before an explicit per-session authorization file exists.

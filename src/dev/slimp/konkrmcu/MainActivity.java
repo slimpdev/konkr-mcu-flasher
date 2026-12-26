@@ -173,8 +173,10 @@ public final class MainActivity extends Screen {
         if(install.isEnabled() && backend.checks.noLock) {
             installWhy.setVisibility(View.VISIBLE);
             installWhy.setText(Session.NO_LOCK_WARNING);
+            installWhy.setTextColor(TEXT);
         }
         if(!install.isEnabled()) {
+            installWhy.setTextColor(AMBER);
             String reason;
             if(safe) reason=entry?"Finish the entry test to restore services.":"Use Close failed session, then check compatibility again.";
             else if(active) reason=live==null || live.state==RECOVERY_REQUIRED?
@@ -200,7 +202,7 @@ public final class MainActivity extends Screen {
                 message=target()+" \u2022 "+live.state.name().toLowerCase(java.util.Locale.ENGLISH).replace('_',' ')+"\n"
                     +live.count+" / 1010 blocks acknowledged  \u2022  "+(live.count*100/1010)+"%\n";
                 if(entry) message="Receive only · "+caption+"\n";
-                if(!live.entryResult.isEmpty()) message+=live.entryResult+" Finish the test to restore power settings and services.";
+                if(entry && !live.entryResult.isEmpty()) message+=live.entryResult+" Finish the test to restore power settings and services.";
                 else if(live.calibrationAllowed()) message+="Check the controller before completing this session.";
                 else if(live.state==VENDOR_RESTART_REQUIRED) message+="Open AYASettings once, then return here. Do not start another update.";
                 else if(live.state==TRANSFER_CONFIRMED && backend.restarted())
@@ -209,13 +211,13 @@ public final class MainActivity extends Screen {
                 else if(live.state==PREPARING) message+="Keep the screen on. Preparing services. Do not press any shortcut.";
                 else if(live.state==WAIT_SCREEN) message+="Turn the screen off now. Wait for the double beep. No beep means stop.";
                 else if(live.state==UART_READY || live.state==WAITING_FOR_BOOTLOADER)
-                    message+="Use Navigation only after the double beep. Never repeat the shortcut.";
+                    message+="After the double beep and shortcut, release Navigation and wait for confirmation. Do not repeat the shortcut.";
                 else if(live.state==WAITING_FOR_WRITE_AUTHORIZATION)
                     message+=backend.recovered()?"Recovered session. Authorization disabled. Wait for the worker to stop.":
                         !backend.unlocked()?"Unlock Android without pressing Power again.":
                         "Bootloader detected. Release all controls. Confirm within 45 seconds. Keep the screen on.";
                 else if(live.state==WRITING) message+="Keep the screen on. Leave any charger connected. Do not press Power or restart.";
-                else if(live.state==SAFE_TO_CLOSE) message+=(live.markerMissing?"Bootloader not confirmed (code 10). ":"")+"No write started. Close this session to restore power settings and AYANEO services.";
+                else if(live.state==SAFE_TO_CLOSE) message+=(live.markerMissing?live.entryResult+" ":"")+"No write started. Close this session to restore power settings and AYANEO services.";
                 else message+=Backend.WARNING;
             }
             progress.setText(instructions(message,message.lastIndexOf('\n')+1));
@@ -278,7 +280,9 @@ public final class MainActivity extends Screen {
             return;
         }
         if(!backend.active()) {
-            if(live!=null) progress.setText(live.state==FAILED?
+            if(live!=null && live.state==FAILED && !live.entryResult.isEmpty())
+                progress.setText(instructions(live.entryResult,0));
+            else if(live!=null) progress.setText(live.state==FAILED?
                 "No write started. Settings and services restored. Ensure normal controller operation and run Check compatibility again.":
                 "Controller check complete. Original power settings restored.");
             live=null;
@@ -385,13 +389,13 @@ public final class MainActivity extends Screen {
             stretch(guide);
             steps.setPadding(0,0,dp(16),0);
         }
-        if(backend.checks.noLock) text(steps,Session.NO_LOCK_WARNING,16,AMBER).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
+        if(backend.checks.noLock) text(steps,Session.NO_LOCK_WARNING,16,TEXT).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
         text(steps,entry?"Receive only. No write command is available. Keep media volume audible.":"A failed write can disable the controller. A charger is recommended. Keep media volume audible.",15,AMBER);
         text(steps,"1   Turn off the screen only when prompted.",16,ACCENT).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
         text(steps,"2   Wait for the double beep. No beep means stop.",16,ACCENT).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
         text(steps,"IMPORTANT: Physically press the Power button. Do not wake the screen using the fingerprint sensor.",16,AMBER).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
-        text(steps,"3   Hold Navigation for 2 seconds. Press Power once. Keep holding Navigation for 3 more seconds, then release.",16,ACCENT).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
-        text(steps,"4   Use an unregistered finger to press Power. If locked, swipe or enter your PIN after releasing Navigation. Wait for bootloader confirmation. Do not press Power again.",15,ACCENT);
+        text(steps,"3   Hold Navigation for 2 seconds. Press Power once with an unregistered finger. Keep holding Navigation for 3 more seconds, then release.",16,ACCENT).setTypeface(REGULAR,android.graphics.Typeface.BOLD);
+        text(steps,"4   After releasing Navigation, unlock if prompted. Wait for confirmation. Detection took about 6 seconds after Power in testing. Do not press Power again.",15,ACCENT);
         text(steps,entry?"Wait for the result, then tap Finish entry test.":"Prepare starts one attempt. Writing requires a separate confirmation after bootloader detection.",14,WHITE);
         if(!split) body.addView(guide,-1,-2);
         guide.addView(new ButtonMap(this,ButtonMap.ViewMode.FIRMWARE_PREVIEW),-1,-2);

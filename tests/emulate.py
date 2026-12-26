@@ -34,6 +34,7 @@ class Sandbox:
         self.writes=[]
         self.packets=list(pack_blocks(firmware))
         self.rx=bytearray(NORMAL if case=='wrongboot' else BOOT)
+        if case=='limit': self.rx=bytearray(b'X'*65536)
         if case=='extra': self.rx.extend(b'X')
         if case=='partial_marker': self.rx=bytearray(BOOT[:-2])
         if case=='rx_timeout': self.rx.clear()
@@ -114,7 +115,7 @@ class Sandbox:
             if a==0:data=self.input.read(min(c,8192))
             else:
                 require(a==4 and self.locked,'read')
-                data=b'' if self.case=='eof' else bytes(self.rx[:min(c,13)])
+                data=b'' if self.case=='eof' else bytes(self.rx[:min(c,256 if self.case=='limit' else 13)])
                 del self.rx[:len(data)]
             r=len(data)
             if r:u.mem_write(b,data)
@@ -204,6 +205,14 @@ def main():
             require(not t.opened and not t.writes and t.exited==2,'image guard')
         print(name,'4 invalid inputs rejected before open')
         if len(sys.argv)==1: continue
+        for case,reason in [('rx_timeout',32),('partial_marker',32),('poll_error',33),
+                            ('hangup',34),('read_error',35),('eof',36),('limit',37),
+                            ('wrongboot',38),('extra',39)]:
+            t=Sandbox(path,data,case)
+            require(t.exited==10 and not t.writes and not t.armed and
+                    b'BOOT_RX %d '%reason in t.out,(case,t.out))
+            if case=='rx_timeout': require(b'BOOT_RX 32 0 35000\n' in t.out,'deadline')
+            print(name,case,'reason',reason,'no TX')
         require(Sandbox(Path('build')/other,data,'reject').exited==2,'cross-target guard')
         for case,code,count in [('success',0,1011),('busy',3,0),('wrongboot',10,0),('noarm',18,0),
                                 ('noise',18,0),('partial',12,8),('bad',13,8),('timeout',12,8),

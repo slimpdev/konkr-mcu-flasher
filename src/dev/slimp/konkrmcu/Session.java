@@ -5,7 +5,7 @@ import java.util.List;
 
 /** Reconstruct from the root ticket and its transcript, never from a saved UI screen. */
 public final class Session {
-    static final String NO_LOCK_WARNING="Screen lock is set to None. Bootloader entry failed in this mode on the test Elite. Enable Swipe or PIN in Android Settings and run Check compatibility again.";
+    static final String NO_LOCK_WARNING="Screen lock is off. No swipe or PIN is needed. Wait for the bootloader result after waking the screen.";
     public enum State {
         IDLE, COMPATIBILITY_CHECK, IMAGE_VERIFIED, PREPARING, WAIT_SCREEN, UART_READY, WAITING_FOR_BOOTLOADER,
         WAITING_FOR_WRITE_AUTHORIZATION, WRITING, TRANSFER_CONFIRMED,
@@ -49,15 +49,22 @@ public final class Session {
     public final int count;
     public final boolean markerMissing;
     public final String entryResult;
-    private static String explainEntry(String log) {
-        String[] meaning={"Bootloader marker confirmed.","Clock unavailable.","Receive timeout.",
+    private static final String[] MEANING={"Bootloader marker confirmed.","Clock unavailable.","Receive timeout.",
             "UART poll failed.","UART disconnected or unavailable.","UART read failed.",
             "End of UART stream.","Receive limit reached.","Normal MCU startup detected.",
             "Bootloader text followed by extra bytes. Marker rejected."};
+    private static String explainWake(String log) {
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile(
+            "(?m)^BOOT_RX 3([1-9]) ([0-9]{1,5}) ([0-9]{1,10}|UNKNOWN)$").matcher(log);
+        if(!m.find()) return "Bootloader not confirmed (code 10).";
+        return MEANING[Integer.parseInt(m.group(1))]+" Received "+m.group(2)+" bytes. "+
+            ("UNKNOWN".equals(m.group(3))?"Elapsed time unavailable.":"Elapsed: "+m.group(3)+" ms.");
+    }
+    private static String explainEntry(String log) {
         java.util.regex.Matcher m=java.util.regex.Pattern.compile(
             "RX_BYTES ([0-9]+)\\nELAPSED_MS ([0-9]+)\\nDRIVER_TX (UNCHANGED|UNKNOWN)\\nEXCLUSIVE RELEASED\\nENTRY_RESULT 3([0-9])\\nUART_TX_BYTES 0\\nEXIT_CODE 3\\4\\n$").matcher(log);
         if(!m.find()) return "UART setup failed. No entry confirmation.";
-        return meaning[Integer.parseInt(m.group(4))]+" Received "+m.group(1)+" bytes in "+
+        return MEANING[Integer.parseInt(m.group(4))]+" Received "+m.group(1)+" bytes in "+
             m.group(2)+" ms. Sent 0 bytes. Driver TX "+m.group(3).toLowerCase(java.util.Locale.ENGLISH)+".";
     }
     private Session(State state, int count) { this(state,count,false); }
@@ -70,6 +77,12 @@ public final class Session {
 
     public static Session read(String status, String log, boolean stock, boolean restarted, boolean controller) {
         // A live read can end halfway through a write. Never authorize from a partial line.
+        if(status.equals("CLOSED_BEFORE_WRITE") && log.isEmpty())
+            return new Session(State.FAILED,0,false,
+                "No write started. Settings and services restored. If controls do not respond, turn the screen off for 10 seconds, then press Power once without holding Navigation. Test the controls before another attempt.");
+        if(status.equals("CLOSED_ENTRY_MARKER") && log.isEmpty() && !stock)
+            return new Session(State.FAILED,0,false,
+                "Entry test finished. Services and power settings restored. If controls do not respond, turn the screen off for 10 seconds, then press Power once without holding Navigation. Check the sticks and buttons.");
         boolean running = status.equals("RUNNING");
         boolean partial = running && !log.endsWith("\n");
         if(log.startsWith("ENTRY RX ONLY\n")) {
@@ -80,8 +93,10 @@ public final class Session {
         }
         TransferReport report = TransferReport.parse(partial ? log.substring(0,log.lastIndexOf('\n')+1) : log,stock);
         State s = State.RECOVERY_REQUIRED;
-        if (status.equals("SAFE_TO_CLOSE")) return new Session(State.SAFE_TO_CLOSE,0,
-            log.endsWith("ENGINE_CODE 10\nEXIT_CODE 10\n"));
+        if (status.equals("SAFE_TO_CLOSE")) {
+            boolean missing=log.endsWith("ENGINE_CODE 10\nEXIT_CODE 10\n");
+            return new Session(State.SAFE_TO_CLOSE,0,missing,missing?explainWake(log):"");
+        }
         if (!report.invalid) {
             if ((status.equals("CANCELLED_BEFORE_ENGINE") || status.equals("CLOSED_NO_WRITE")) && log.isEmpty()) {
                 s=State.FAILED;

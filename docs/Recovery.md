@@ -7,7 +7,7 @@
 | Blocked before preparation | Review compatibility and the original hash. Do not force a different variant. |
 | App closed during a managed operation | Reopen it to inspect the same ticket. Never start a second worker. |
 | Waiting for authorization | Only a separate confirmation after the expected boot marker can arm the worker. Declining sends no command. Timeout leaves the controller state uncertain. |
-| Bootloader not confirmed (code 10) | The engine did not accept a boot marker. This can happen before the wait expires. If closure is offered, restore the session first. Check for normal input and use Swipe or PIN if Android screen lock was set to None. |
+| Bootloader not confirmed (code 10) | The engine did not accept a boot marker. This can happen before the wait expires. If closure is offered, restore the session first. Read the reported cause, byte count and elapsed time. After confirmed pre-write closure and service restoration, if the controls are unresponsive, turn the screen off for 10 seconds and turn it on without Navigation. Check for normal input. A lock screen is not required for entry on the reference Elite. |
 | Close failed session | Available only with evidence that no write started. Tap to restore power settings and AYANEO services. If restoration fails, the session stays locked. Check normal controller operation and run compatibility checks before any new attempt. |
 | Writing or unknown state | Leave the console and any attached cables alone. Preserve local logs. Seek help from the maintainer and AYANEO before changing anything. |
 | Transfer confirmed | This means 1010 ordered block acknowledgments, quit, startup, clean exit and UART release. It cannot verify Flash contents. Follow the approved restart procedure only after those checks. |
@@ -24,6 +24,10 @@ If GameWindow has the UART and AYASettings is missing, choose **Open AYASettings
 ## Button identification only
 
 [View the firmware-mode diagram](../assets/firmware-mode.png). Navigation is above the left stick. The diagnostic build never issues a ready signal. Do not follow the entry steps.
+
+## Exiting a receive-only test
+
+Only after a confirmed receive-only test with zero transmitted bytes, select **Finish entry test** and wait for restoration. If controls remain unresponsive, turn the screen off for 10 seconds, then press Power once without holding Navigation. Check both sticks and buttons. Never use this procedure during a write or when the result is unknown.
 
 ## After app data loss
 

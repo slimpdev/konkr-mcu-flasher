@@ -2,6 +2,7 @@
 
 ## v0.1.1-alpha
 
+- Both firmware targets report why bootloader detection stopped, how many bytes arrived and how long the check ran. The app only suggests a screen cycle after verified pre-write cleanup.
 - Recover the active session after app data loss. Export stock and session logs before using **Reset application data**. Unresolved writes block reset.
 - **Close failed session** restores AYANEO services and power settings after a verified failure before writing. Interrupted writes and uncertain results stay locked with their logs.
 - The manual controller test is optional before flashing and required after a confirmed transfer. Controller detection and both manual confirmations remain mandatory.

@@ -410,6 +410,14 @@ printf '%s\n' 'BLOCKS_SENT 0' 'ACKS_VERIFIED 0' 'QUIT_SENT 0' 'STARTUP_MARKER 0'
 { cat head tail; echo 'ENGINE_CODE 10'; echo 'EXIT_CODE 10'; } > run.log
 before_write
 reject() { if before_write; then exit 93; fi; }
+for reason in 31 32 33 34 35 36 37 38 39; do
+    { cat head; echo "BOOT_RX $reason 200 6200"; cat tail; echo 'ENGINE_CODE 10'; echo 'EXIT_CODE 10'; } > run.log
+    before_write
+done
+for invalid in 'BOOT_RX 30 200 6200' 'BOOT_RX 32 2' 'FIRST_WRITE_ATTEMPT'; do
+    { cat head; echo "$invalid"; cat tail; echo 'ENGINE_CODE 10'; echo 'EXIT_CODE 10'; } > run.log
+    reject
+done
 echo 'FIRST_WRITE_ATTEMPT' >> run.log
 reject
 cat head > run.log

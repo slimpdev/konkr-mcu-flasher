@@ -24,6 +24,10 @@ public class SessionTest {
         check(Session.read("SAFE_TO_CLOSE",end,false,false,false).entryResult.startsWith("Bootloader marker confirmed."));
         check(Session.read("SAFE_TO_CLOSE",end.replace("30","38"),false,false,false).entryResult.startsWith("Normal MCU"));
         check(Session.read("FINISHED 30 UNKNOWN",end,false,false,false).state==RECOVERY_REQUIRED);
+        check(Session.read("CLOSED_ENTRY_MARKER","",false,false,false).entryResult.contains("10 seconds"));
+        check(Session.read("CLOSED_ENTRY_MARKER","TX_BLOCK 0\n",false,false,false).state==RECOVERY_REQUIRED);
+        check(Session.read("CLOSED_ENTRY_MARKER","",true,false,false).state==RECOVERY_REQUIRED);
+        check(Session.read("CLOSED_NO_WRITE","",false,false,false).entryResult.isEmpty());
         Session.Checks c = new Session.Checks();
         c.battery=60;
         for (java.lang.reflect.Field f: c.getClass().getFields())
@@ -72,6 +76,12 @@ public class SessionTest {
             check(Session.read("SAFE_TO_CLOSE","ENGINE_CODE 10\nEXIT_CODE 10\n",restore,false,false).markerMissing);
             check(!Session.read("SAFE_TO_CLOSE","ENGINE_CODE 18\nEXIT_CODE 18\n",restore,false,false).markerMissing);
             check(Session.read("SAFE_TO_CLOSE","ERROR OPEN\n",restore,false,false).state==SAFE_TO_CLOSE);
+            String fail="BOOT_RX 38 25055 6110\nBLOCKS_SENT 0\nENGINE_CODE 10\nEXIT_CODE 10\n";
+            Session wake=Session.read("SAFE_TO_CLOSE",fail,restore,false,false);
+            check(wake.entryResult.contains("Normal MCU startup") && wake.entryResult.contains("25055 bytes") && wake.entryResult.contains("6110 ms"));
+            check(Session.read("FINISHED 10 UNKNOWN",fail,restore,false,false).state==RECOVERY_REQUIRED);
+            check(Session.read("CLOSED_BEFORE_WRITE","",restore,false,false).entryResult.contains("10 seconds"));
+            check(Session.read("CLOSED_BEFORE_WRITE","TX_BLOCK 0\n",restore,false,false).state==RECOVERY_REQUIRED);
             check(Session.read("CLOSED_NO_WRITE","",restore,false,false).state==FAILED);
             check(Session.read("CLOSED_NO_WRITE","TX_BLOCK 0\n",restore,false,false).state==RECOVERY_REQUIRED);
             check(Session.read("CANCELLED_BEFORE_ENGINE","",restore,false,false).state==FAILED);

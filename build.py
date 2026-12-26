@@ -159,8 +159,8 @@ def build(folder):
                 sha(folder/"alpha6")==sha(folder/"stock")=="3d0b6fe881a948b7925a2ee5ef7feda292cffc07bfb4ade70738e799902d3d9d"):
             raise ValueError("Both targets must contain only the audited entry receiver")
     elif os.environ.get("MCU_COMMUNITY"):
-        if (sha(folder/"stock")!="fbb976de780654810c167a7273e71e92022c10db007acf129d82a4ab5583d7d2" or
-                sha(folder/"alpha6")!="93338c0d8b61c6932d6a2e61dab86da10460e2919c71a1498e799170c913dfd0"):
+        if (sha(folder/"stock")!="1ebc1ffed675be8b3e2883fbbaadeb41c0ebd49d48b86bd75b51b4db0ac36dba" or
+                sha(folder/"alpha6")!="f38181dd12f24a82f69849b32fa279be72d2172caaee86fc3c180c5bb214a75e"):
             raise ValueError("Unvalidated ARM64 helper")
     if os.environ.get("MCU_NATIVE_ONLY"):
         return
