@@ -281,6 +281,12 @@ final class Backend {
         return c;
     }
 
+    boolean entryTest() {
+        try {
+            return new String(asset("session.sh"),StandardCharsets.UTF_8).contains("\nentry=enabled\n");
+        } catch(Exception e) { return false; }
+    }
+
     boolean communityBuild() {
         try {
             return new String(asset("session.sh"),StandardCharsets.UTF_8).contains("\ncommunity=enabled\n");
@@ -288,6 +294,7 @@ final class Backend {
     }
 
     boolean permits(boolean stockTarget) {
+        if(entryTest()) return communityBuild() && !stockTarget;
         return communityBuild() || trialBuild() && stockTarget!=alphaTrial();
     }
 
@@ -477,7 +484,7 @@ final class Backend {
     }
 
     void authorize() throws Exception {
-        if(!active() || recovered() || !unlocked() || !permits(restore()) || status().state!=Session.State.WAITING_FOR_WRITE_AUTHORIZATION
+        if(entryTest() || !active() || recovered() || !unlocked() || !permits(restore()) || status().state!=Session.State.WAITING_FOR_WRITE_AUTHORIZATION
             || ticket.getBoolean("submitted",false) || !ticket.edit().putBoolean("submitted",true).commit()
             || !current("authorize").trim().equals("AUTHORIZED")) throw new IOException();
     }

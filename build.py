@@ -16,7 +16,8 @@ BT = Path(os.environ.get("MCU_BUILD_TOOLS", SDK / "build-tools/35.0.0"))
 JAR = SDK / "platforms/android-35/android.jar"
 OUT = Path("build")
 SRC = Path("src/dev/slimp/konkrmcu")
-APK = OUT / "KONKR-MCU-Flasher-0.1.1-alpha.apk"
+ENTRY = os.environ.get("MCU_ENTRY_TEST")=="1"
+APK = OUT / ("KONKR-Entry-Test-0.1.1-alpha.apk" if ENTRY else "KONKR-MCU-Flasher-0.1.1-alpha.apk")
 
 
 def run(*args):
@@ -34,21 +35,23 @@ def sha(path):
 def native(folder):
     assert version("ziglang") == "0.14.1"
     for name in ("alpha6", "stock", "receive", "hold"):
+        entry = ENTRY and name in ("alpha6","stock")
         exe = folder / name
         zig = [sys.executable, "-m", "ziglang"]
         run(*zig, "cc", "-target", "aarch64-linux-gnu", "-mcpu=baseline", "-O2",
             "-g0", "-ffreestanding", "-fno-stack-protector", "-fno-sanitize=all",
             "-fno-builtin", "-fno-pic", "-fno-pie", "-nostdlib",
+            *(["-DENTRY_TEST"] if entry else []),
             *(["-DRESTORE_STOCK"] if name=="stock" else []),
             *(["-DOWNERSHIP_ONLY"] if name=="hold" else []),
-            "-c", "native/receive.c" if name in ("receive","hold") else "native/engine.c", "-o", folder/"engine.o")
+            "-c", "native/receive.c" if entry or name in ("receive","hold") else "native/engine.c", "-o", folder/"engine.o")
         run(*zig, "ld.lld", "-m", "aarch64elf", "-static", "-s", "-z",
             "max-page-size=65536", "-e", "_start", folder/"engine.o", "-o", exe)
         data = exe.read_bytes()
         if data[:6] != b"\x7fELF\x02\x01" or data[16:20] != b"\x02\x00\xb7\x00":
             raise ValueError("Expected a little-endian ARM64 executable")
         print(name, sha(exe))
-        shutil.copyfile(exe, OUT/name)
+        shutil.copyfile(exe, OUT/("entry-"+name if entry else name))
 
 
 def audit(apk, folder):
@@ -121,6 +124,8 @@ def package_script(path):
             raise ValueError("Community candidate requires both verified images and three offline transcripts")
         # OfflineTest must already have parsed all three logs. Do not embed private receipts.
         assert text.count("community=disabled")==1
+        if ENTRY:
+            text=text.replace("entry=disabled","entry=enabled")
         return text.replace("community=disabled","community=enabled")
     if path=="assets/session.sh" and (receipt or alpha):
         if os.environ.get("CI") or not re.fullmatch("[0-9a-f]{64}",receipt):
@@ -149,7 +154,11 @@ def build(folder):
     run('java', '-cp', tests, 'ImportTest', *sys.argv[1:])
     run("java", "-cp", tests, "dev.slimp.konkrmcu.UiTest")
     native(folder)
-    if os.environ.get("MCU_COMMUNITY"):
+    if ENTRY:
+        if not (os.environ.get("MCU_COMMUNITY") and
+                sha(folder/"alpha6")==sha(folder/"stock")=="3d0b6fe881a948b7925a2ee5ef7feda292cffc07bfb4ade70738e799902d3d9d"):
+            raise ValueError("Both targets must contain only the audited entry receiver")
+    elif os.environ.get("MCU_COMMUNITY"):
         if (sha(folder/"stock")!="fbb976de780654810c167a7273e71e92022c10db007acf129d82a4ab5583d7d2" or
                 sha(folder/"alpha6")!="93338c0d8b61c6932d6a2e61dab86da10460e2919c71a1498e799170c913dfd0"):
             raise ValueError("Unvalidated ARM64 helper")

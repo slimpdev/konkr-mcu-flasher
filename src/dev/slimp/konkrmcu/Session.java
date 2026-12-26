@@ -48,15 +48,36 @@ public final class Session {
     public final State state;
     public final int count;
     public final boolean markerMissing;
+    public final String entryResult;
+    private static String explainEntry(String log) {
+        String[] meaning={"Bootloader marker confirmed.","Clock unavailable.","Receive timeout.",
+            "UART poll failed.","UART disconnected or unavailable.","UART read failed.",
+            "End of UART stream.","Receive limit reached.","Normal MCU startup detected.",
+            "Bootloader text followed by extra bytes. Marker rejected."};
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile(
+            "RX_BYTES ([0-9]+)\\nELAPSED_MS ([0-9]+)\\nDRIVER_TX (UNCHANGED|UNKNOWN)\\nEXCLUSIVE RELEASED\\nENTRY_RESULT 3([0-9])\\nUART_TX_BYTES 0\\nEXIT_CODE 3\\4\\n$").matcher(log);
+        if(!m.find()) return "UART setup failed. No entry confirmation.";
+        return meaning[Integer.parseInt(m.group(4))]+" Received "+m.group(1)+" bytes in "+
+            m.group(2)+" ms. Sent 0 bytes. Driver TX "+m.group(3).toLowerCase(java.util.Locale.ENGLISH)+".";
+    }
     private Session(State state, int count) { this(state,count,false); }
     private Session(State state, int count,boolean missing) {
-        this.state=state; this.count=count; markerMissing=missing;
+        this(state,count,missing,"");
+    }
+    private Session(State state,int count,boolean missing,String entry) {
+        this.state=state; this.count=count; markerMissing=missing; entryResult=entry;
     }
 
     public static Session read(String status, String log, boolean stock, boolean restarted, boolean controller) {
         // A live read can end halfway through a write. Never authorize from a partial line.
         boolean running = status.equals("RUNNING");
         boolean partial = running && !log.endsWith("\n");
+        if(log.startsWith("ENTRY RX ONLY\n")) {
+            if(status.equals("SAFE_TO_CLOSE")) return new Session(State.SAFE_TO_CLOSE,0,false,explainEntry(log));
+            if(status.equals("UART_READY") && log.equals("ENTRY RX ONLY\nWAIT_BOOT_MARKER\n"))
+                return new Session(State.UART_READY,0);
+            return new Session(running?State.WAITING_FOR_BOOTLOADER:State.RECOVERY_REQUIRED,0);
+        }
         TransferReport report = TransferReport.parse(partial ? log.substring(0,log.lastIndexOf('\n')+1) : log,stock);
         State s = State.RECOVERY_REQUIRED;
         if (status.equals("SAFE_TO_CLOSE")) return new Session(State.SAFE_TO_CLOSE,0,

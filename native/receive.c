@@ -71,8 +71,66 @@ static int tx_count(int fd) {
     if(sc(N(ioctl),fd,0x545d,(long)counters,0,0,0)<0) return -1;
     return counters[5];
 }
+#ifdef ENTRY_TEST
+/* Match the flasher's read size, marker boundary and byte budget. No payload
+ * logging. Keep a rolling suffix so split and overlapping prefixes work. */
+static int listen_entry(int fd,long start,unsigned *total) {
+    const char boot[]="firmware updata mode runing", normal[]="osKernel Start...\r\n";
+    u8 window[32],buf[256];
+    unsigned used=0;
+    for(;;) {
+        long t=now();
+        if(t<start) return 31;
+        long left=LIMIT-(t-start);
+        if(left<=0) return 32;
+        struct ts timeout={left/1000,(left%1000)*1000000};
+        struct pollfd p={fd,1,0};
+        long r=sc(N(ppoll),(long)&p,1,(long)&timeout,0,0,0);
+        if(r==-4) continue;
+        if(!r) return 32;
+        if(r<0) return 33;
+        if(!(p.revents&1)) return 34;
+        long n=sc(N(read),fd,(long)buf,sizeof(buf),0,0,0);
+        if(n==-4 || n==-11) continue;
+        if(n<0) return 35;
+        if(!n) return 36;
+        *total+=n;
+        if(*total>65536) return 37;
+        for(int i=0;i<n;i++) {
+            if(used==sizeof(window)) {
+                for(unsigned j=1;j<used;j++) window[j-1]=window[j];
+                used--;
+            }
+            window[used++]=buf[i];
+            unsigned b=0,h=0;
+            while(b<sizeof(boot)-1 && b<used && window[used-1-b]==boot[sizeof(boot)-2-b]) b++;
+            while(h<sizeof(normal)-1 && h<used && window[used-1-h]==normal[sizeof(normal)-2-h]) h++;
+            if(h==sizeof(normal)-1) return 38;
+            if(b==sizeof(boot)-1) return i==n-1?30:39;
+        }
+        if(*total==65536) return 37;
+    }
+}
+static void metric(const char *label,ul length,unsigned v) {
+    char field[11]; int i=10; field[i]='\n';
+    do { field[--i]='0'+v%10; v/=10; } while(v);
+    record(label,length); record(field+i,11-i);
+}
+#define METRIC(label,v) metric(label,sizeof(label)-1,v)
+#endif
 static int receive(int fd) {
-#ifdef OWNERSHIP_ONLY
+#ifdef ENTRY_TEST
+    unsigned total=0;
+    long start=now();
+    if(start<0) return 31;
+    LINE("WAIT_BOOT_MARKER\n");
+    int rc=listen_entry(fd,start,&total);
+    long end=now();
+    METRIC("RX_BYTES ",total);
+    if(end<start) return 31;
+    METRIC("ELAPSED_MS ",(unsigned)(end-start));
+    return rc;
+#elif defined(OWNERSHIP_ONLY)
     /* No read, write, terminal configuration or bootloader protocol. */
     long start=now();
     if(start<0) return 4;
@@ -131,13 +189,27 @@ static int receive(int fd) {
 }
 static int run(const char *path) {
     if(!regular()) return 2;
+#ifdef ENTRY_TEST
+    u8 request;
+    if(sc(N(read),0,(long)&request,1,0,0,0)!=1 || request!='R') {
+        LINE("ENTRY PROBE REJECTED\n"); return 2;
+    }
+    LINE("ENTRY RX ONLY\n");
+#endif
     int fd=sc(N(openat),-100,(long)path,0x80900,0,0,0);
-    if(fd<3) return 3;
+    if(fd<3) {
+#ifdef ENTRY_TEST
+        LINE("OPEN FAILED\nUART_TX_BYTES 0\n");
+#endif
+        return 3;
+    }
     int rc=3,ex=-1,initial=-1,final=-1;
     struct { unsigned in,out,ctl,local; u8 rest[64]; } term;
     if(sc(N(ioctl),fd,0x5401,(long)&term,0,0,0)<0) goto done;
+    #ifndef ENTRY_TEST
     SHOW("IFLAG ",term.in); SHOW("OFLAG ",term.out);
     SHOW("CFLAG ",term.ctl); SHOW("LFLAG ",term.local);
+    #endif
     if((term.in&0x1fe8) || (term.out&1) || (term.local&0x4b)) goto done;
 #ifndef HOST_TEST
     if((term.ctl&0x800011ffU)!=0x10b2) goto done;
@@ -157,13 +229,17 @@ static int run(const char *path) {
     else LINE("EXCLUSIVE RELEASED\n");
 done:
     closefd(fd);
-#ifdef OWNERSHIP_ONLY
+#ifdef ENTRY_TEST
+    METRIC("ENTRY_RESULT ",rc);
+#elif defined(OWNERSHIP_ONLY)
     if(!rc) LINE("HOLD COMPLETE\n");
 #else
     if(!rc) LINE("BOOT_MARKER VERIFIED\n");
 #endif
+#ifndef ENTRY_TEST
     else if(rc==5) LINE("TIMEOUT\n");
     else LINE("INCONCLUSIVE\n");
+    #endif
     LINE("UART_TX_BYTES 0\n");
     return rc;
 }

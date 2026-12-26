@@ -51,6 +51,8 @@ hardware_ready() {
 trial=disabled
 stock_log=disabled
 community=disabled
+entry=disabled
+entry_sha=3d0b6fe881a948b7925a2ee5ef7feda292cffc07bfb4ade70738e799902d3d9d
 stock_digest=fd48a4b0852e3f888874cf1acce4ca2cfd7225ad3b40581e144d69a6a9f1e3cd
 # This copy survives app updates. A backup is never an authorization ticket.
 backup_ready() {
@@ -323,6 +325,26 @@ before_write() {
     [ -s pid ] && [ -s engine.start ] && child=$(cat engine.pid) &&
     echo "$child" | grep -Eq '^[1-9][0-9]*$' && [ ! -e "/proc/$child" ] || return 1
     rc=$(cat exit_code) || return 1
+    if [ -n "$entry_sha" ] && [ "$(cat engine.sha 2>/dev/null)" = "$entry_sha" ]; then
+        [ ! -e arm ] && [ ! -e authorization-used ] &&
+        verify engine "$entry_sha" && [ "$(cat entry.request)" = R ] || return 1
+        case "$rc" in 3|3[0-9]) ;; *) return 1;; esac
+        awk -v rc="$rc" '
+            NR==1 && $0=="ENTRY RX ONLY" {next}
+            NR==2 && rc==3 && ($0=="OPEN FAILED" || $0=="ENTRY_RESULT 3" || $0=="EXCLUSIVE RELEASED") {next}
+            NR==3 && rc==3 && $0=="ENTRY_RESULT 3" {next}
+            NR==2 && rc>=30 && $0=="WAIT_BOOT_MARKER" {next}
+            NR==3 && rc>=30 && /^RX_BYTES [0-9]+$/ {next}
+            NR==4 && rc>=30 && /^ELAPSED_MS [0-9]+$/ {next}
+            NR==5 && rc>=30 && /^DRIVER_TX (UNCHANGED|UNKNOWN)$/ {next}
+            NR==6 && rc>=30 && $0=="EXCLUSIVE RELEASED" {next}
+            NR==7 && rc>=30 && $0=="ENTRY_RESULT " rc {next}
+            $0=="UART_TX_BYTES 0" && ((rc==3 && (NR==3 || NR==4)) || (rc>=30 && NR==8)) {stop=NR; next}
+            stop && NR==stop+1 && $0=="EXIT_CODE " rc {done=NR; next}
+            {bad=1}
+            END {exit (bad || !done || NR!=done)}' run.log
+        return $?
+    fi
     case "$rc" in
         2|3|10|18) [ ! -e arm ] && [ ! -e authorization-used ] || return 1 ;;
         17) [ -f arm ] && [ -d authorization-used ] || return 1 ;;
@@ -540,7 +562,9 @@ case "$verb" in
     rc=0
     ./engine </dev/null > probe.log 2>&1 || rc=$?
     if [ -r probe.log ]; then echo JOURNAL; fi
-    if [ "$rc" = 2 ] && grep -qx 'ERROR ALPHA 6 SHA256' probe.log; then echo HELPER; fi
+    if [ "$entry" = enabled ]; then
+        if [ "$rc" = 2 ] && [ "$5" = "$entry_sha" ] && grep -qx 'ENTRY PROBE REJECTED' probe.log; then echo HELPER; fi
+    elif [ "$rc" = 2 ] && grep -qx 'ERROR ALPHA 6 SHA256' probe.log; then echo HELPER; fi
     rm -f engine probe.log
     cd "$base"
     rmdir "$dir"
@@ -548,8 +572,9 @@ case "$verb" in
   prepare)
     hardware_ready && power && baseline || { echo PREFLIGHT_REJECTED; exit 0; }
     [ "$community" = enabled ] || [ ! -e "$base/$target-trial-used" ] || exit 6
-    case "$target:$5" in
-      stock:fbb976de780654810c167a7273e71e92022c10db007acf129d82a4ab5583d7d2|alpha6:93338c0d8b61c6932d6a2e61dab86da10460e2919c71a1498e799170c913dfd0) ;;
+    case "$entry:$target:$5" in
+      enabled:alpha6:"$entry_sha") ;;
+      disabled:stock:fbb976de780654810c167a7273e71e92022c10db007acf129d82a4ab5583d7d2|disabled:alpha6:93338c0d8b61c6932d6a2e61dab86da10460e2919c71a1498e799170c913dfd0) ;;
       *) exit 6 ;;
     esac
     [ ! -e "$dir" ] && [ ! -L "$dir" ] || exit 6
@@ -661,7 +686,13 @@ case "$verb" in
     trap 'release_cpu || :' EXIT
     echo RUNNING > state
     rc=0
-    ./engine <input.bin >run.log 2>&1 &
+    if [ "$entry" = enabled ]; then
+        verify engine "$entry_sha" || exit 11
+        (set -C; echo R > entry.request)
+        ./engine <entry.request >run.log 2>&1 &
+    else
+        ./engine <input.bin >run.log 2>&1 &
+    fi
     child=$!
     echo "$child" > engine.pid
     wait "$child" || rc=$?
@@ -699,6 +730,7 @@ case "$verb" in
     esac
     if [ -f run.log ]; then cat run.log; fi ;;
   authorize)
+    [ "$entry" = disabled ] || exit 14
     trial_session && power && awake && cpu_held && engine_owner || exit 14
     [ "$(cat state)" = RUNNING ] && [ ! -e arm ] || exit 15
     [ -s birth ] && [ "$(cut -d" " -f22 /proc/$(cat pid)/stat)" = "$(cat birth)" ] || exit 15

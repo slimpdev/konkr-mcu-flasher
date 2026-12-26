@@ -17,6 +17,13 @@ public class SessionTest {
         check(!Session.screenReady(false,false,false));
         check(Session.screenReady(true,false,false));
         check(Session.read("RUNNING","",false,false,true).state!=WAITING_FOR_WRITE_AUTHORIZATION);
+        String rx="ENTRY RX ONLY\nWAIT_BOOT_MARKER\n";
+        check(Session.read("UART_READY",rx,false,false,false).state==UART_READY);
+        check(Session.read("RUNNING",rx+"WAIT_ARM\n",false,false,false).state==WAITING_FOR_BOOTLOADER);
+        String end=rx+"RX_BYTES 103\nELAPSED_MS 3456\nDRIVER_TX UNCHANGED\nEXCLUSIVE RELEASED\nENTRY_RESULT 30\nUART_TX_BYTES 0\nEXIT_CODE 30\n";
+        check(Session.read("SAFE_TO_CLOSE",end,false,false,false).entryResult.startsWith("Bootloader marker confirmed."));
+        check(Session.read("SAFE_TO_CLOSE",end.replace("30","38"),false,false,false).entryResult.startsWith("Normal MCU"));
+        check(Session.read("FINISHED 30 UNKNOWN",end,false,false,false).state==RECOVERY_REQUIRED);
         Session.Checks c = new Session.Checks();
         c.battery=60;
         for (java.lang.reflect.Field f: c.getClass().getFields())

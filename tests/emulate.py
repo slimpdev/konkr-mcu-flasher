@@ -27,13 +27,15 @@ class Sandbox:
     def __init__(self,path,firmware,case,sim=False):
         self.elf=ELFFile(io.BytesIO(path.read_bytes()))
         self.case=case
-        self.receive=path.name in ('receive','hold')
+        self.receive=path.name in ('receive','hold','entry-alpha6','entry-stock')
         self.hold=path.name=='hold'
         self.count_reads=0
         self.input=io.BytesIO((b'\0' if sim else b'')+firmware)
         self.writes=[]
         self.packets=list(pack_blocks(firmware))
         self.rx=bytearray(NORMAL if case=='wrongboot' else BOOT)
+        if case=='extra': self.rx.extend(b'X')
+        if case=='partial_marker': self.rx=bytearray(BOOT[:-2])
         if case=='rx_timeout': self.rx.clear()
         self.out=bytearray()
         self.time=100
@@ -100,15 +102,19 @@ class Sandbox:
             fd,ev,_=struct.unpack('<ihh',u.mem_read(a,8))
             require(fd==4 and self.locked,'poll')
             if self.case=='noise' and b'WAIT_ARM\n' in self.out:self.rx.extend(b'X')
-            if ev==4 or self.rx:
+            if self.case=='poll_error': r=-5
+            elif self.case=='hangup': u.mem_write(a+6,struct.pack('<h',16));r=1
+            elif ev==4 or self.rx:
                 u.mem_write(a+6,struct.pack('<h',ev));r=1
             else:self.time+=self.millis(c)
         elif n==63:
             assert not self.hold
+            if self.case=='read_error' and a==4:
+                u.reg_write(UC_ARM64_REG_X0,(1<<64)-5);return
             if a==0:data=self.input.read(min(c,8192))
             else:
                 require(a==4 and self.locked,'read')
-                data=bytes(self.rx[:min(c,13)])
+                data=b'' if self.case=='eof' else bytes(self.rx[:min(c,13)])
                 del self.rx[:len(data)]
             r=len(data)
             if r:u.mem_write(b,data)
@@ -136,7 +142,49 @@ class Sandbox:
         u.reg_write(UC_ARM64_REG_X0,r&((1<<64)-1))
 
 
+def check_entry_archive(t,path):
+    import tempfile,subprocess,shutil
+    source=Path('assets/session.sh').read_text()
+    guards=source[source.index('hardware_ready()'):source.index('if [ ! -e "$base" ]')]
+    with tempfile.TemporaryDirectory() as tmp:
+        d=Path(tmp)
+        for k,v in dict(operation='sample alpha6',state='FINISHED',pid='99999998',
+                         **{'engine.start':'1','engine.pid':'99999999','entry.request':'R',
+                            'engine.sha':hashlib.sha256(path.read_bytes()).hexdigest(),
+                            'exit_code':str(t.exited)}).items():
+            (d/k).write_text(v)
+        shutil.copyfile(path,d/'engine')
+        (d/'run.log').write_bytes(t.out+b'EXIT_CODE %d\n'%t.exited)
+        subprocess.run([shutil.which('bash'),'-s'],cwd=d,text=True,check=True,input=guards+"""
+set -eu
+community=enabled
+token=sample
+target=alpha6
+before_write || exit 91
+echo FIRST_WRITE_ATTEMPT >> run.log
+if before_write; then exit 92; fi
+""")
+
+def entry_tests():
+    for name in ('entry-alpha6','entry-stock'):
+        path=Path('build')/name
+        t=Sandbox(path,b'','success')
+        assert not t.opened and t.exited==2
+        for case,code in [('success',30),('rx_timeout',32),('partial_marker',32),('poll_error',33),
+                          ('hangup',34),('read_error',35),('eof',36),('wrongboot',38),('extra',39),
+                          ('busy',3),('echo',3),('flow',3),('tx',8),('ttylog',2)]:
+            t=Sandbox(path,b'R',case)
+            assert not t.armed and not t.writes and t.exited==code,(case,t.exited,t.out)
+            if code>=30 or code==3:
+                check_entry_archive(t,path)
+            if code>=30:
+                assert b'UART_TX_BYTES 0' in t.out and b'DRIVER_TX UNCHANGED' in t.out
+                assert b'ENTRY_RESULT '+str(code).encode()+b'\n' in t.out
+    print('PASS entry helpers: read-only, empty probe, split marker, trailing data, normal startup, timeout, errors, TX and release')
+
 def main():
+    if '--entry' in sys.argv:
+        return entry_tests()
     for case,code in [("success",0),("busy",3),("unknown",0),("tx",8),("flow",3),("echo",3)]:
         t=Sandbox(Path("build/hold"),b"",case)
         assert not t.writes and t.exited==code
